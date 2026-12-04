@@ -1,0 +1,21 @@
+# 编译与运行产物
+/bin/
+/verdor-hub
+*.exe
+*.test
+*.out
+*.prof
+
+# 本地运行数据与密钥
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+.env
+.env.local
+
+# 系统与编辑器文件
+.DS_Store
+.idea/
+.vscode/

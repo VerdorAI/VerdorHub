@@ -1,0 +1,177 @@
+syntax = "proto3";
+
+package verdor.hub.v1;
+
+option go_package = "github.com/VerdorAI/VerdorHub/gen/verdor/hub/v1;hubv1";
+
+// AuthService 提供 VerdorHub 账号策略查询、注册、登录、令牌轮换与改密接口。
+service AuthService {
+  // 查询当前 Hub 部署策略（开放注册 / 唯一账号模式、是否已初始化主账号）。
+  rpc GetServerPolicy(GetServerPolicyRequest) returns (GetServerPolicyResponse);
+  // 注册新账号；当部署策略为唯一账号模式时返回 PERMISSION_DENIED。
+  rpc Register(RegisterRequest) returns (RegisterResponse);
+  // 使用用户名与密码登录，返回短期 Access Token 与可轮换 Refresh Token。
+  rpc Login(LoginRequest) returns (LoginResponse);
+  // 使用未吊销的 Refresh Token 轮换获取新令牌对；重放已使用令牌将吊销整族。
+  rpc RefreshToken(RefreshTokenRequest) returns (RefreshTokenResponse);
+  // 主动登出并吊销提交的 Refresh Token。
+  rpc Logout(LogoutRequest) returns (LogoutResponse);
+  // 修改当前登录账号密码并吊销名下全部历史 Refresh Token。
+  rpc ChangePassword(ChangePasswordRequest) returns (ChangePasswordResponse);
+}
+
+// RegistrationMode 描述 Hub 实例允许账号注册的模式。
+enum RegistrationMode {
+  REGISTRATION_MODE_UNSPECIFIED = 0;
+  REGISTRATION_MODE_OPEN = 1;
+  REGISTRATION_MODE_CLOSED_SINGLE_OWNER = 2;
+}
+
+message GetServerPolicyRequest {}
+
+message GetServerPolicyResponse {
+  RegistrationMode registration_mode = 1;
+  bool owner_initialized = 2;
+  string hub_version = 3;
+}
+
+message RegisterRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message LoginRequest {
+  string username = 1;
+  string password = 2;
+}
+
+message RefreshTokenRequest {
+  string refresh_token = 1;
+}
+
+message LogoutRequest {
+  string refresh_token = 1;
+}
+
+message LogoutResponse {}
+
+message ChangePasswordRequest {
+  string current_password = 1;
+  string new_password = 2;
+}
+
+message ChangePasswordResponse {}
+
+message UserProfile {
+  string user_id = 1;
+  string username = 2;
+  string role = 3;
+}
+
+message AuthTokens {
+  string access_token = 1;
+  int64 access_expires_ms = 2;
+  string refresh_token = 3;
+  int64 refresh_expires_ms = 4;
+  UserProfile user = 5;
+}
+
+message RegisterResponse {
+  AuthTokens tokens = 1;
+}
+
+message LoginResponse {
+  AuthTokens tokens = 1;
+}
+
+message RefreshTokenResponse {
+  AuthTokens tokens = 1;
+}
+
+// RelayTokenService 管理账号名下用于接入 VerdorDaemon 的 vhub_ 中继中心令牌。
+service RelayTokenService {
+  // 创建新的 Relay 中心令牌；plaintext_token 明文仅本次响应返回一次。
+  rpc CreateRelayToken(CreateRelayTokenRequest) returns (CreateRelayTokenResponse);
+  // 列出当前账号名下全部 Relay 中心令牌的脱敏元数据。
+  rpc ListRelayTokens(ListRelayTokensRequest) returns (ListRelayTokensResponse);
+  // 吊销指定令牌并立即踢下线所有凭该令牌在线的 Daemon 控制连接。
+  rpc RevokeRelayToken(RevokeRelayTokenRequest) returns (RevokeRelayTokenResponse);
+}
+
+message CreateRelayTokenRequest {
+  string label = 1;
+  int64 expires_in_sec = 2;
+}
+
+message RelayTokenInfo {
+  string token_id = 1;
+  string label = 2;
+  string token_prefix = 3;
+  int64 created_at_ms = 4;
+  int64 expires_at_ms = 5;
+  int64 revoked_at_ms = 6;
+  int64 last_used_at_ms = 7;
+}
+
+message CreateRelayTokenResponse {
+  RelayTokenInfo token = 1;
+  string plaintext_token = 2;
+}
+
+message ListRelayTokensRequest {}
+
+message ListRelayTokensResponse {
+  repeated RelayTokenInfo tokens = 1;
+}
+
+message RevokeRelayTokenRequest {
+  string token_id = 1;
+}
+
+message RevokeRelayTokenResponse {}
+
+// NodeDirectoryService 管理账号名下 Daemon 节点目录与一次性零知识中继会话票据。
+service NodeDirectoryService {
+  // 列出当前账号名下所有已登记节点（融合持久化记录与实时在线状态）。
+  rpc ListMyNodes(ListMyNodesRequest) returns (ListMyNodesResponse);
+  // 解绑并删除当前账号名下指定节点记录，同时立即踢下线在线控制连接。
+  rpc RemoveMyNode(RemoveMyNodeRequest) returns (RemoveMyNodeResponse);
+  // 申请接入指定在线节点，返回短期一次性 client_ticket 与目标端 Curve25519 公钥。
+  rpc OpenRelaySession(OpenRelaySessionRequest) returns (OpenRelaySessionResponse);
+}
+
+message ListMyNodesRequest {}
+
+message NodeInfo {
+  string daemon_id = 1;
+  string hostname = 2;
+  string os_arch = 3;
+  bytes daemon_static_pubkey = 4;
+  string pubkey_fingerprint = 5;
+  bool online = 6;
+  int64 last_seen_unix_ms = 7;
+  string relay_token_id = 8;
+}
+
+message ListMyNodesResponse {
+  repeated NodeInfo nodes = 1;
+}
+
+message RemoveMyNodeRequest {
+  string daemon_id = 1;
+}
+
+message RemoveMyNodeResponse {}
+
+message OpenRelaySessionRequest {
+  string daemon_id = 1;
+}
+
+message OpenRelaySessionResponse {
+  string session_id = 1;
+  string client_ticket = 2;
+  bytes daemon_static_pubkey = 3;
+  string pubkey_fingerprint = 4;
+  string relay_ws_path = 5;
+  int64 expires_at_unix_ms = 6;
+}
