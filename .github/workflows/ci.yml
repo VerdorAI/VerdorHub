@@ -54,18 +54,18 @@ jobs:
           fi
 
       - name: Enforce zero-knowledge & pure-Go dependency redlines
-        env:
-          CGO_ENABLED: "0"
         run: |
           set -euo pipefail
-          DEPS="$(go list -deps ./cmd/verdor-hub)"
+          DEPS="$(CGO_ENABLED=0 go list -deps ./cmd/verdor-hub)"
           for FORBIDDEN in "verdor.core.v1" "github.com/flynn/noise" "github.com/hashicorp/yamux" "github.com/mattn/go-sqlite3"; do
             if echo "$DEPS" | grep -qF "$FORBIDDEN"; then
               echo "::error::Forbidden dependency reachable from ./cmd/verdor-hub: $FORBIDDEN"
               exit 1
             fi
           done
-          go build -trimpath ./cmd/verdor-hub
-          go vet ./...
-          go doc ./internal/...
-          go test -race ./...
+          CGO_ENABLED=0 go build -trimpath ./cmd/verdor-hub
+          CGO_ENABLED=0 go vet ./...
+          for pkg in $(go list ./internal/...); do
+            go doc "$pkg" >/dev/null
+          done
+          CGO_ENABLED=1 go test -race ./...
