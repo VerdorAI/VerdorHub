@@ -2,20 +2,12 @@ module github.com/VerdorAI/VerdorHub
 
 go 1.26.0
 
-replace (
-	github.com/bamboo-services/bamboo-base-go/application/v2 => ../../bamboo-service/bamboo-base/application
-	github.com/bamboo-services/bamboo-base-go/foundation/v2 => ../../bamboo-service/bamboo-base/foundation
-	github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/postgres/v2 => ../../bamboo-service/bamboo-base/plugins/database/adapter/postgres
-	github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/sqlite/v2 => ../../bamboo-service/bamboo-base/plugins/database/adapter/sqlite
-	github.com/bamboo-services/bamboo-base-go/plugins/database/v2 => ../../bamboo-service/bamboo-base/plugins/database
-)
-
 require (
 	connectrpc.com/connect v1.21.1
-	github.com/bamboo-services/bamboo-base-go/application/v2 v2.0.0
-	github.com/bamboo-services/bamboo-base-go/foundation/v2 v2.0.0
-	github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/postgres/v2 v2.0.0
-	github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/sqlite/v2 v2.0.0
+	github.com/bamboo-services/bamboo-base-go/application/v2 v2.0.0-rc.1
+	github.com/bamboo-services/bamboo-base-go/foundation/v2 v2.0.0-rc.1
+	github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/postgres/v2 v2.0.0-rc.1
+	github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/sqlite/v2 v2.0.0-rc.1
 	github.com/coder/websocket v1.8.15
 	github.com/flynn/noise v1.1.0
 	github.com/golang-jwt/jwt/v5 v5.4.0
@@ -29,7 +21,7 @@ require (
 )
 
 require (
-	github.com/bamboo-services/bamboo-base-go/plugins/database/v2 v2.0.0 // indirect
+	github.com/bamboo-services/bamboo-base-go/plugins/database/v2 v2.0.0-rc.1 // indirect
 	github.com/dustin/go-humanize v1.0.1 // indirect
 	github.com/jackc/pgpassfile v1.0.0 // indirect
 	github.com/jackc/pgservicefile v0.0.0-20240606120523-5a60cdf6a761 // indirect

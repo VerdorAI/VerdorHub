@@ -1,0 +1,50 @@
+# Nginx 反向代理参考配置（Nginx 1.25+；支持 HTTPS 443 单端口承载 gRPC HTTP/2 + Connect + WSS 盲转发）
+# 将 hub.example.com 与证书路径替换为你的实际环境。
+
+upstream verdor_hub_backend {
+    server 127.0.0.1:8787;
+    keepalive 32;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name hub.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/hub.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/hub.example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    # 1. 健康检查
+    location = /healthz {
+        proxy_pass http://verdor_hub_backend;
+        proxy_http_version 1.1;
+    }
+
+    # 2. 零知识中继 WebSocket 通道（控制面与 1:1 盲转发数据面）
+    location /bridge/v1/relay/ {
+        proxy_pass http://verdor_hub_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        # 关闭缓冲与延长空闲读超时，配合 Hub 20s 心跳防止七层代理误掐断长连接
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # 3. verdor.hub.v1 原生 gRPC（Rust VerdorCLI / 移动端直连 HTTP/2）
+    # 若同时需要浏览器 Connect-Web HTTP/1.1 JSON 请求，可将此块改为按 $content_type 分流或使用 Caddy h2c。
+    location /verdor.hub.v1. {
+        grpc_pass grpc://verdor_hub_backend;
+        grpc_set_header Host $host;
+        grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        grpc_read_timeout 60s;
+        grpc_send_timeout 60s;
+    }
+}

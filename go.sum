@@ -1,5 +1,15 @@
 connectrpc.com/connect v1.21.1 h1:h2kacdlzXpZU2OQFSv98xkjYXNUSr/ptxmGVbS/+CRM=
 connectrpc.com/connect v1.21.1/go.mod h1:fhMcVJ5w6r/yTYhnkEbW6+sIF7OZ5Ay7KYgmfebh2ek=
+github.com/bamboo-services/bamboo-base-go/application/v2 v2.0.0-rc.1 h1:coQHrrSiOET1uta53jA1G4/+olMZt8iKcJK7uXA223I=
+github.com/bamboo-services/bamboo-base-go/application/v2 v2.0.0-rc.1/go.mod h1:Za3Dz0Ji4ieJ1QOUZm6a2EwE4VqaSBwvUxQoYl9IN2g=
+github.com/bamboo-services/bamboo-base-go/foundation/v2 v2.0.0-rc.1 h1:2Ky87eh9nNUlOUCyVYkQAoD80Px/nLD+bPcENZti06c=
+github.com/bamboo-services/bamboo-base-go/foundation/v2 v2.0.0-rc.1/go.mod h1:TCy/AZIROAjf2kZmmfEboz/4O7jficT8ZkQxWVLoHcU=
+github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/postgres/v2 v2.0.0-rc.1 h1:tBiaufERHl7qFTtmGQptz0DZoVqpDsRVWTjfAoQv7NQ=
+github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/postgres/v2 v2.0.0-rc.1/go.mod h1:BlMUnYL9dA3pAt17L+xJ8xBdSORz+3kksHYfeXsOOKU=
+github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/sqlite/v2 v2.0.0-rc.1 h1:WsZ16yzkwuYz66Rpr48qo0lZlu97Zy+/UETdlXbxiBE=
+github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/sqlite/v2 v2.0.0-rc.1/go.mod h1:eLXnktxiiG7rtrgWIiHSHXpxurNsdBDQ4WWPH0/ayxc=
+github.com/bamboo-services/bamboo-base-go/plugins/database/v2 v2.0.0-rc.1 h1:5pDP/YOg4NlQIGf42NnVq1bJKJqtUbxi52gu8VjIOvY=
+github.com/bamboo-services/bamboo-base-go/plugins/database/v2 v2.0.0-rc.1/go.mod h1:RVtt672tZuVp/SZQSkP1fQyhcOVS0rjIdZ9K5jA88ZI=
 github.com/coder/websocket v1.8.15 h1:6B2JPeOGlpff2Uz6vOEH1Vzpi0iUz20A+lPVhPHtNUA=
 github.com/coder/websocket v1.8.15/go.mod h1:NX3SzP+inril6yawo5CQXx8+fk145lPDC6pumgx0mVg=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=

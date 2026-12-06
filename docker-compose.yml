@@ -1,0 +1,117 @@
+# VerdorHub 生产部署编排文件
+#
+# 1. 默认模式（纯 Go SQLite WAL 零配置，推荐个人与私有团队）：
+#      docker compose up -d --build
+#
+# 2. PostgreSQL 模式（面向公网多用户并发场景）：
+#      docker compose --profile postgres up -d --build verdor-hub-postgres postgres
+
+services:
+  verdor-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      additional_contexts:
+        bamboo-base: ../../bamboo-service/bamboo-base
+      args:
+        VERSION: ${VERDOR_HUB_VERSION:-0.1.0}
+        COMMIT: ${VERDOR_HUB_COMMIT:-dev}
+    image: ${VERDOR_HUB_IMAGE:-verdor-hub:local}
+    container_name: verdor-hub
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    ports:
+      # 默认仅绑定宿主机回环，交由宿主机 Caddy / Nginx 终结 HTTPS/TLS 443。
+      - "${VERDOR_HUB_BIND_HOST:-127.0.0.1}:${VERDOR_HUB_PORT:-8787}:8787"
+    environment:
+      VERDOR_HUB_DATA_DIR: /var/lib/verdor-hub
+      VERDOR_HUB_LISTEN_ADDR: 0.0.0.0:8787
+      VERDOR_HUB_STORAGE_DRIVER: sqlite
+      VERDOR_HUB_REGISTRATION_MODE: ${VERDOR_HUB_REGISTRATION_MODE:-closed_single_owner}
+      VERDOR_HUB_TRUSTED_PROXIES: ${VERDOR_HUB_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
+      VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT: ${VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT:-16}
+      VERDOR_HUB_MAX_FRAME_BYTES: ${VERDOR_HUB_MAX_FRAME_BYTES:-4194304}
+      # 首次启动可选自动初始化唯一主账号（初始化完成后建议从环境变量移除密码）。
+      VERDOR_HUB_OWNER_USERNAME: ${VERDOR_HUB_OWNER_USERNAME:-}
+      VERDOR_HUB_OWNER_PASSWORD: ${VERDOR_HUB_OWNER_PASSWORD:-}
+    volumes:
+      - verdor_hub_data:/var/lib/verdor-hub
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+  postgres:
+    profiles: ["postgres"]
+    image: postgres:17-alpine
+    container_name: verdor-hub-db
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:-verdor_hub}
+      POSTGRES_USER: ${POSTGRES_USER:-verdor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-change-me-before-postgres-prod}
+    volumes:
+      - verdor_hub_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-verdor} -d ${POSTGRES_DB:-verdor_hub}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  verdor-hub-postgres:
+    profiles: ["postgres"]
+    build:
+      context: .
+      dockerfile: Dockerfile
+      additional_contexts:
+        bamboo-base: ../../bamboo-service/bamboo-base
+      args:
+        VERSION: ${VERDOR_HUB_VERSION:-0.1.0}
+        COMMIT: ${VERDOR_HUB_COMMIT:-dev}
+    image: ${VERDOR_HUB_IMAGE:-verdor-hub:local}
+    container_name: verdor-hub-postgres
+    restart: unless-stopped
+    read_only: true
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "${VERDOR_HUB_BIND_HOST:-127.0.0.1}:${VERDOR_HUB_PORT:-8787}:8787"
+    environment:
+      VERDOR_HUB_DATA_DIR: /var/lib/verdor-hub
+      VERDOR_HUB_LISTEN_ADDR: 0.0.0.0:8787
+      VERDOR_HUB_STORAGE_DRIVER: postgres
+      VERDOR_HUB_POSTGRES_DSN: postgres://${POSTGRES_USER:-verdor}:${POSTGRES_PASSWORD:-change-me-before-postgres-prod}@postgres:5432/${POSTGRES_DB:-verdor_hub}?sslmode=disable
+      VERDOR_HUB_REGISTRATION_MODE: ${VERDOR_HUB_REGISTRATION_MODE:-open}
+      VERDOR_HUB_TRUSTED_PROXIES: ${VERDOR_HUB_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
+      VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT: ${VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT:-16}
+      VERDOR_HUB_MAX_FRAME_BYTES: ${VERDOR_HUB_MAX_FRAME_BYTES:-4194304}
+      VERDOR_HUB_OWNER_USERNAME: ${VERDOR_HUB_OWNER_USERNAME:-}
+      VERDOR_HUB_OWNER_PASSWORD: ${VERDOR_HUB_OWNER_PASSWORD:-}
+    volumes:
+      - verdor_hub_pg_state:/var/lib/verdor-hub
+    tmpfs:
+      - /tmp:size=16m,mode=1777
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8787/healthz"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+
+volumes:
+  verdor_hub_data:
+  verdor_hub_pgdata:
+  verdor_hub_pg_state:

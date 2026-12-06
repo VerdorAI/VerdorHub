@@ -1,0 +1,85 @@
+name: "VerdorHub Release"
+
+on:
+  push:
+    tags:
+      - "hub-v[0-9]*.[0-9]*.[0-9]*"
+      - "v[0-9]*.[0-9]*.[0-9]*"
+  workflow_dispatch:
+    inputs:
+      version:
+        description: "SemVer version without leading v (e.g. 0.2.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  build-matrix:
+    runs-on: self-hosted
+    strategy:
+      fail-fast: false
+      max-parallel: 4
+      matrix:
+        include:
+          - goos: linux
+            goarch: amd64
+          - goos: linux
+            goarch: arm64
+          - goos: darwin
+            goarch: arm64
+    steps:
+      - name: Checkout VerdorHub
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+
+      - name: Build verdor-hub (${{ matrix.goos }}/${{ matrix.goarch }})
+        env:
+          CGO_ENABLED: "0"
+          GOOS: ${{ matrix.goos }}
+          GOARCH: ${{ matrix.goarch }}
+        run: |
+          set -euo pipefail
+          RAW_TAG="${{ inputs.version || github.ref_name }}"
+          VER="${RAW_TAG#hub-v}"
+          VER="${VER#v}"
+          rm -rf dist-release stage
+          mkdir -p dist-release stage
+          go build -trimpath -ldflags "-s -w" -o stage/verdor-hub ./cmd/verdor-hub
+          ARCHIVE="verdor-hub-${VER}-${GOOS}-${GOARCH}.tar.gz"
+          tar -C stage -czf "dist-release/${ARCHIVE}" verdor-hub
+          sha256sum "dist-release/${ARCHIVE}" | awk '{print $1 "  " "'"${ARCHIVE}"'"}' > "dist-release/${ARCHIVE}.sha256"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: hub-${{ matrix.goos }}-${{ matrix.goarch }}
+          path: dist-release/*
+
+  publish:
+    needs: build-matrix
+    runs-on: self-hosted
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: collected
+          merge-multiple: true
+
+      - name: Publish release on VerdorHub
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          cd collected
+          cat *.sha256 | sort -k2 > checksums.txt
+          TAG="${{ github.ref_name }}"
+          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
+            TAG="hub-v${{ inputs.version }}"
+          fi
+          gh release create "$TAG" * --title "VerdorHub ${TAG}" --generate-notes || gh release upload "$TAG" * --clobber

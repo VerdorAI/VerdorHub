@@ -1,0 +1,23 @@
+# Caddy 2 反向代理参考配置（推荐：自动签发 TLS 证书，原生支持 h2c gRPC 与 WebSocket 透传）
+# 将 hub.example.com 替换为你的实际域名。
+
+hub.example.com {
+    # 1. 中继 WebSocket 通道（控制流与 1:1 盲转发数据流），必须透传 HTTP/1.1 Upgrade
+    handle /bridge/v1/relay/* {
+        reverse_proxy 127.0.0.1:8787 {
+            flush_interval -1
+            transport http {
+                versions 1.1
+                read_timeout 0
+                write_timeout 0
+            }
+        }
+    }
+
+    # 2. verdor.hub.v1 RPC（同时承载 HTTP/2 gRPC、Connect 与 gRPC-Web）与 /healthz
+    handle {
+        reverse_proxy h2c://127.0.0.1:8787 {
+            flush_interval -1
+        }
+    }
+}

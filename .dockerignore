@@ -1,0 +1,14 @@
+.git
+.gitignore
+.env
+.env.*
+*.sqlite
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.db
+bin/
+verdor-hub
+.DS_Store
+.idea/
+.vscode/

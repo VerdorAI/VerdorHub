@@ -1,0 +1,52 @@
+name: "VerdorHub CI"
+
+on:
+  push:
+    branches:
+      - master
+  pull_request:
+    branches:
+      - master
+
+jobs:
+  verify:
+    runs-on: self-hosted
+    steps:
+      - name: Checkout VerdorHub
+        uses: actions/checkout@v4
+
+      - name: Ensure no local replace remains in go.mod
+        run: |
+          if grep -qE '=>[[:space:]]+\.\./\.\./bamboo-service' go.mod; then
+            echo "::error::go.mod still contains local relative replace (../../bamboo-service/...)."
+            exit 1
+          fi
+
+      - name: Setup Buf
+        uses: bufbuild/buf-setup-action@v1
+
+      - name: Lint Protobuf contracts
+        working-directory: proto
+        run: buf lint
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: "1.26.x"
+
+      - name: Enforce zero-knowledge & pure-Go dependency redlines
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          set -euo pipefail
+          DEPS="$(go list -deps ./cmd/verdor-hub)"
+          for FORBIDDEN in "verdor.core.v1" "github.com/flynn/noise" "github.com/hashicorp/yamux" "github.com/mattn/go-sqlite3"; do
+            if echo "$DEPS" | grep -qF "$FORBIDDEN"; then
+              echo "::error::Forbidden dependency reachable from ./cmd/verdor-hub: $FORBIDDEN"
+              exit 1
+            fi
+          done
+          go build -trimpath ./cmd/verdor-hub
+          go vet ./...
+          go doc ./internal/...
+          go test -race ./...
