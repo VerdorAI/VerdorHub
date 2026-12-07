@@ -101,8 +101,41 @@ jobs:
           printf 'update_latest=%s\n' "${UPDATE_LATEST}" >> "$GITHUB_OUTPUT"
           printf 'push_docker=%s\n' "${PUSH_DOCKER}" >> "$GITHUB_OUTPUT"
 
-  build-matrix:
+  build-webui:
     needs: [resolve-metadata]
+    runs-on: self-hosted
+    permissions: {}
+    steps:
+      - name: Checkout VerdorHub
+        uses: actions/checkout@v4
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
+
+      - name: Build embedded Web UI bundle
+        working-directory: web
+        run: |
+          pnpm install --frozen-lockfile
+          pnpm run build
+
+      - name: Upload built Web UI bundle
+        uses: actions/upload-artifact@v4
+        with:
+          name: webui-dist
+          path: internal/webui/dist
+          include-hidden-files: true
+
+  build-matrix:
+    needs: [resolve-metadata, build-webui]
     runs-on: self-hosted
     permissions:
       contents: read
@@ -131,17 +164,11 @@ jobs:
             exit 1
           fi
 
-      - name: Setup Node.js and build embedded Web Admin UI
-        uses: actions/setup-node@v4
+      - name: Download built Web UI bundle
+        uses: actions/download-artifact@v4
         with:
-          node-version: "22"
-
-      - name: Build embedded Web UI bundle
-        working-directory: web
-        run: |
-          npm install -g pnpm@11.6.0
-          pnpm install --frozen-lockfile
-          pnpm run build
+          name: webui-dist
+          path: internal/webui/dist
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -253,6 +280,7 @@ jobs:
       - name: Download all platform binaries
         uses: actions/download-artifact@v4
         with:
+          pattern: hub-*
           path: collected
           merge-multiple: true
 

@@ -29,15 +29,21 @@ jobs:
         working-directory: proto
         run: buf lint
 
-      - name: Setup Node.js and pnpm (Web Admin UI)
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4
+        with:
+          version: 11
+
+      - name: Setup Node.js (Web Admin UI)
         uses: actions/setup-node@v4
         with:
           node-version: "22"
+          cache: "pnpm"
+          cache-dependency-path: web/pnpm-lock.yaml
 
       - name: Build built-in Web Admin UI
         working-directory: web
         run: |
-          npm install -g pnpm@11.6.0
           pnpm install --frozen-lockfile
           pnpm run typecheck
           pnpm run build
