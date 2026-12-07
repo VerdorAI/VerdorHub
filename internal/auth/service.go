@@ -37,10 +37,11 @@ var (
 
 // ServiceConfig 描述构造认证与 MFA 业务服务 [Service] 所需的全部依赖与策略参数。
 type ServiceConfig struct {
-	Users            contracts.UserRepository         // 账号持久化仓储
-	RefreshTokens    contracts.RefreshTokenRepository // 刷新令牌持久化仓储
-	MFA              contracts.MfaRepository          // MFA 因子与恢复码持久化仓储
-	Pairing          contracts.ClientPairingRepository // 客户端配对与授权持久化仓储
+	Users            contracts.UserRepository           // 账号持久化仓储
+	RefreshTokens    contracts.RefreshTokenRepository   // 刷新令牌持久化仓储
+	MFA              contracts.MfaRepository            // MFA 因子与恢复码持久化仓储
+	DaemonPairing    contracts.DaemonPairingRepository  // 守护端临时配对码持久化仓储
+	OAuth            contracts.OAuthRepository          // Hub 自建 OAuth2 + PKCE 持久化仓储
 	Signer           contracts.TokenSigner            // JWT 签发与校验器
 	TOTPCipher       *TOTPCipher                      // TOTP 种子 AES-256-GCM 加密器
 	Passkey          *PasskeyProvider                 // 可选 WebAuthn Passkey 提供器
@@ -59,7 +60,8 @@ type Service struct {
 	users            contracts.UserRepository
 	refreshTokens    contracts.RefreshTokenRepository
 	mfa              contracts.MfaRepository
-	pairing          contracts.ClientPairingRepository
+	daemonPairing    contracts.DaemonPairingRepository
+	oauth            contracts.OAuthRepository
 	signer           contracts.TokenSigner
 	totpCipher       *TOTPCipher
 	passkey          *PasskeyProvider
@@ -109,7 +111,8 @@ func NewService(cfg ServiceConfig) *Service {
 		users:            cfg.Users,
 		refreshTokens:    cfg.RefreshTokens,
 		mfa:              cfg.MFA,
-		pairing:          cfg.Pairing,
+		daemonPairing:    cfg.DaemonPairing,
+		oauth:            cfg.OAuth,
 		signer:           cfg.Signer,
 		totpCipher:       cfg.TOTPCipher,
 		passkey:          cfg.Passkey,
@@ -338,12 +341,12 @@ func (s *Service) RefreshToken(ctx context.Context, refreshToken string) (contra
 		return contracts.AuthTokenPair{}, contracts.ErrPermissionDenied
 	}
 
-	isClientGrant := record.Scope == contracts.TokenScopeClient || strings.TrimSpace(record.ClientGrantID) != ""
-	if isClientGrant {
-		if s.pairing == nil || strings.TrimSpace(record.ClientGrantID) == "" {
+	isOAuthGrant := record.Scope == contracts.TokenScopeOAuth || strings.TrimSpace(record.OAuthGrantID) != ""
+	if isOAuthGrant {
+		if s.oauth == nil || strings.TrimSpace(record.OAuthGrantID) == "" {
 			return contracts.AuthTokenPair{}, contracts.ErrTokenRevoked
 		}
-		grant, err := s.pairing.GetClientGrantByID(ctx, record.ClientGrantID)
+		grant, err := s.oauth.GetOAuthGrantByID(ctx, record.OAuthGrantID)
 		if err != nil {
 			if errors.Is(err, contracts.ErrNotFound) {
 				return contracts.AuthTokenPair{}, contracts.ErrTokenRevoked
@@ -363,8 +366,8 @@ func (s *Service) RefreshToken(ctx context.Context, refreshToken string) (contra
 		accessToken     string
 		accessExpiresMs int64
 	)
-	if isClientGrant {
-		accessToken, accessExpiresMs, err = s.signer.SignClientToken(*user, record.ClientGrantID)
+	if isOAuthGrant {
+		accessToken, accessExpiresMs, err = s.signer.SignOAuthToken(*user, record.OAuthGrantID)
 	} else {
 		accessToken, accessExpiresMs, err = s.signer.SignAccessToken(*user)
 	}
@@ -374,19 +377,19 @@ func (s *Service) RefreshToken(ctx context.Context, refreshToken string) (contra
 
 	nextExpiresMs := now.Add(s.refreshTokenTTL).UnixMilli()
 	nextScope := contracts.TokenScopeFull
-	if isClientGrant {
-		nextScope = contracts.TokenScopeClient
+	if isOAuthGrant {
+		nextScope = contracts.TokenScopeOAuth
 	}
 	nextRecord := contracts.RefreshToken{
-		ID:            uuid.NewString(),
-		UserID:        user.ID,
-		FamilyID:      record.FamilyID,
-		ClientGrantID: record.ClientGrantID,
-		Scope:         nextScope,
-		TokenHash:     nextHash,
-		ExpiresAtMs:   nextExpiresMs,
-		RevokedAtMs:   0,
-		CreatedAtMs:   nowMs,
+		ID:           uuid.NewString(),
+		UserID:       user.ID,
+		FamilyID:     record.FamilyID,
+		OAuthGrantID: record.OAuthGrantID,
+		Scope:        nextScope,
+		TokenHash:    nextHash,
+		ExpiresAtMs:  nextExpiresMs,
+		RevokedAtMs:  0,
+		CreatedAtMs:  nowMs,
 	}
 
 	if err := s.refreshTokens.RotateRefreshToken(ctx, record.ID, nowMs, nextRecord); err != nil {
@@ -399,8 +402,8 @@ func (s *Service) RefreshToken(ctx context.Context, refreshToken string) (contra
 		}
 		return contracts.AuthTokenPair{}, err
 	}
-	if isClientGrant && s.pairing != nil {
-		_ = s.pairing.TouchClientGrantLastUsed(ctx, record.ClientGrantID, nowMs)
+	if isOAuthGrant && s.oauth != nil {
+		_ = s.oauth.TouchOAuthGrantLastUsed(ctx, record.OAuthGrantID, nowMs)
 	}
 
 	safeUser := *user

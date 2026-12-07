@@ -2,7 +2,10 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/base64"
 	"errors"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"sync"
@@ -15,7 +18,7 @@ import (
 	"github.com/VerdorAI/VerdorHub/internal/storage"
 )
 
-func newTestPairingEnv(t *testing.T) (*Service, *storage.DBStore, *time.Time) {
+func newTestPairingAndOAuthEnv(t *testing.T) (*Service, *storage.DBStore, *time.Time) {
 	t.Helper()
 	dbPath := filepath.Join(t.TempDir(), "hub.sqlite3")
 	store, err := storage.Open(config.StorageConfig{
@@ -39,7 +42,8 @@ func newTestPairingEnv(t *testing.T) (*Service, *storage.DBStore, *time.Time) {
 		Users:            store,
 		RefreshTokens:    store,
 		MFA:              store,
-		Pairing:          store,
+		DaemonPairing:    store,
+		OAuth:            store,
 		Signer:           signer,
 		RegistrationMode: contracts.RegistrationModeClosedSingleOwner,
 		MfaRequired:      true,
@@ -51,8 +55,13 @@ func newTestPairingEnv(t *testing.T) (*Service, *storage.DBStore, *time.Time) {
 	return svc, store, &now
 }
 
-func TestPairingCodeConcurrentSingleUseAndRevocation(t *testing.T) {
-	svc, store, now := newTestPairingEnv(t)
+func makeTestPKCEPair(verifier string) (string, string) {
+	sum := sha256.Sum256([]byte(verifier))
+	return verifier, base64.RawURLEncoding.EncodeToString(sum[:])
+}
+
+func TestDaemonPairingConcurrentSingleUseAndRevocation(t *testing.T) {
+	svc, store, now := newTestPairingAndOAuthEnv(t)
 	ctx := context.Background()
 
 	owner, err := store.GetUserByUsername(ctx, "xiao_lfeng")
@@ -60,27 +69,27 @@ func TestPairingCodeConcurrentSingleUseAndRevocation(t *testing.T) {
 		t.Fatalf("GetUserByUsername failed: %v", err)
 	}
 
-	// 1. 并发 8 协程同时兑换同一个一次性配对码：恰好仅有 1 次成功。
-	created, err := svc.CreatePairingLink(ctx, owner.ID, "macbook-pro", 300)
+	// 1. 并发 8 协程同时兑换同一个一次性节点临时配对码：恰好仅有 1 次成功并签发长期 vhub_ 节点令牌。
+	created, err := svc.CreateDaemonPairingLink(ctx, owner.ID, "mac-studio", 300)
 	if err != nil {
-		t.Fatalf("CreatePairingLink failed: %v", err)
+		t.Fatalf("CreateDaemonPairingLink failed: %v", err)
 	}
-	if !strings.HasPrefix(created.PlaintextCode, contracts.PairingCodePrefix) {
-		t.Fatalf("expected prefix %s, got %q", contracts.PairingCodePrefix, created.PlaintextCode)
+	if !strings.HasPrefix(created.PlaintextCode, contracts.DaemonPairingCodePrefix) {
+		t.Fatalf("expected prefix %s, got %q", contracts.DaemonPairingCodePrefix, created.PlaintextCode)
 	}
 
 	const workers = 8
 	var (
 		wg        sync.WaitGroup
 		successes atomic.Int32
-		firstRes  contracts.ExchangePairingResult
+		firstRes  contracts.ExchangeDaemonPairingResult
 		firstMu   sync.Mutex
 	)
 	for i := 0; i < workers; i++ {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			res, exErr := svc.ExchangePairingKey(ctx, created.PlaintextCode, "VerdorDesktop", "darwin/arm64")
+			res, exErr := svc.ExchangeDaemonPairingKey(ctx, created.PlaintextCode, "daemon-studio-1", "mac-studio", "darwin/arm64", "Studio Node")
 			if exErr == nil {
 				successes.Add(1)
 				firstMu.Lock()
@@ -92,59 +101,133 @@ func TestPairingCodeConcurrentSingleUseAndRevocation(t *testing.T) {
 	wg.Wait()
 
 	if successes.Load() != 1 {
-		t.Fatalf("expected exactly 1 successful pairing exchange under concurrency, got %d", successes.Load())
+		t.Fatalf("expected exactly 1 successful daemon pairing exchange under concurrency, got %d", successes.Load())
+	}
+	if !strings.HasPrefix(firstRes.RelayToken, contracts.RelayTokenPrefix) || firstRes.Token.ID == "" {
+		t.Fatalf("expected long-term vhub_ token from exchange, got %+v", firstRes)
+	}
+	if firstRes.Username != owner.Username {
+		t.Fatalf("expected username %q, got %q", owner.Username, firstRes.Username)
 	}
 
-	claims, err := svc.signer.VerifyAccessToken(firstRes.Tokens.AccessToken)
+	// 验证临时配对链接已回填关联的长期 relay_tokens.id，且长期令牌处于有效未吊销态。
+	links, err := svc.ListDaemonPairingLinks(ctx, owner.ID)
+	if err != nil || len(links) != 1 || links[0].IssuedTokenID != firstRes.Token.ID || links[0].ConsumedAtMs == 0 {
+		t.Fatalf("expected consumed pairing link referencing issued_token_id=%q, got %+v err=%v", firstRes.Token.ID, links, err)
+	}
+	tokens, err := store.ListRelayTokensByUser(ctx, owner.ID)
+	if err != nil || len(tokens) != 1 || tokens[0].ID != firstRes.Token.ID || tokens[0].Label != "Studio Node" {
+		t.Fatalf("expected persisted relay token record, got %+v err=%v", tokens, err)
+	}
+
+	// 2. 过期与手动吊销临时配对码均拒绝兑换。
+	expiredLink, err := svc.CreateDaemonPairingLink(ctx, owner.ID, "expired-node", 60)
+	if err != nil {
+		t.Fatalf("CreateDaemonPairingLink expired failed: %v", err)
+	}
+	*now = now.Add(61 * time.Second)
+	if _, err := svc.ExchangeDaemonPairingKey(ctx, expiredLink.PlaintextCode, "d-exp", "host", "linux/amd64", ""); !errors.Is(err, contracts.ErrFailedPrecondition) {
+		t.Fatalf("expected ErrFailedPrecondition on expired code, got %v", err)
+	}
+
+	revokedLink, err := svc.CreateDaemonPairingLink(ctx, owner.ID, "revoked-node", 300)
+	if err != nil {
+		t.Fatalf("CreateDaemonPairingLink revoked failed: %v", err)
+	}
+	if err := svc.RevokeDaemonPairingLink(ctx, owner.ID, revokedLink.Link.ID); err != nil {
+		t.Fatalf("RevokeDaemonPairingLink failed: %v", err)
+	}
+	if _, err := svc.ExchangeDaemonPairingKey(ctx, revokedLink.PlaintextCode, "d-rev", "host", "linux/amd64", ""); !errors.Is(err, contracts.ErrFailedPrecondition) {
+		t.Fatalf("expected ErrFailedPrecondition on revoked code, got %v", err)
+	}
+}
+
+func TestOAuthPKCEValidationExchangeRefreshAndGrantRevocation(t *testing.T) {
+	svc, store, now := newTestPairingAndOAuthEnv(t)
+	ctx := context.Background()
+
+	owner, err := store.GetUserByUsername(ctx, "xiao_lfeng")
+	if err != nil {
+		t.Fatalf("GetUserByUsername failed: %v", err)
+	}
+
+	verifier, challenge := makeTestPKCEPair("verdor_pkce_verifier_secret_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+
+	// 1. 非法 client_id、非 loopback 重定向与降级 plain challenge 必须全部拦截。
+	if err := svc.ValidateAuthorizeRequest("evil-client", "http://127.0.0.1:43210/oauth/callback", challenge, "S256"); !errors.Is(err, contracts.ErrInvalidArgument) {
+		t.Fatalf("expected ErrInvalidArgument for unknown client_id, got %v", err)
+	}
+	if err := svc.ValidateAuthorizeRequest("verdor-desktop", "https://evil.example.com/oauth/callback", challenge, "S256"); !errors.Is(err, contracts.ErrInvalidArgument) {
+		t.Fatalf("expected ErrInvalidArgument for non-loopback redirect_uri, got %v", err)
+	}
+	if err := svc.ValidateAuthorizeRequest("verdor-desktop", "http://127.0.0.1:43210/oauth/callback", challenge, "plain"); !errors.Is(err, contracts.ErrInvalidArgument) {
+		t.Fatalf("expected ErrInvalidArgument for plain PKCE method, got %v", err)
+	}
+
+	// 2. 签发一次性授权码，校验 redirect_to 携带 code + state。
+	redirectURI := "http://127.0.0.1:43210/oauth/callback"
+	created, err := svc.CreateOAuthAuthorizationCode(ctx, owner.ID, "verdor-desktop", redirectURI, challenge, "S256", "st-123", "relay", "Travel MacBook")
+	if err != nil {
+		t.Fatalf("CreateOAuthAuthorizationCode failed: %v", err)
+	}
+	if !strings.HasPrefix(created.Code, contracts.OAuthAuthCodePrefix) {
+		t.Fatalf("expected oauth code prefix %s, got %q", contracts.OAuthAuthCodePrefix, created.Code)
+	}
+	parsedRedirect, err := url.Parse(created.RedirectTo)
+	if err != nil || parsedRedirect.Query().Get("code") != created.Code || parsedRedirect.Query().Get("state") != "st-123" {
+		t.Fatalf("unexpected redirect_to URL: %q err=%v", created.RedirectTo, err)
+	}
+
+	// 3. 错误 PKCE code_verifier 禁止兑换；正确 verifier 成功兑换并产出 scope=oauth 双令牌；重放同授权码必失败。
+	if _, err := svc.ExchangeOAuthAuthorizationCode(ctx, "verdor-desktop", created.Code, redirectURI, "wrong_verifier_0123456789_ABCDEFGHIJKLMNOPQRSTUVWXYZ_01234", "darwin/arm64"); !errors.Is(err, contracts.ErrUnauthorized) {
+		t.Fatalf("expected ErrUnauthorized for wrong PKCE verifier, got %v", err)
+	}
+
+	exRes, err := svc.ExchangeOAuthAuthorizationCode(ctx, "verdor-desktop", created.Code, redirectURI, verifier, "darwin/arm64")
+	if err != nil {
+		t.Fatalf("ExchangeOAuthAuthorizationCode failed: %v", err)
+	}
+	if _, err := svc.ExchangeOAuthAuthorizationCode(ctx, "verdor-desktop", created.Code, redirectURI, verifier, "darwin/arm64"); !errors.Is(err, contracts.ErrFailedPrecondition) {
+		t.Fatalf("expected ErrFailedPrecondition on replayed auth code, got %v", err)
+	}
+
+	claims, err := svc.signer.VerifyAccessToken(exRes.Tokens.AccessToken)
 	if err != nil {
 		t.Fatalf("VerifyAccessToken failed: %v", err)
 	}
-	if claims.Scope != contracts.TokenScopeClient || claims.GrantID != firstRes.Grant.ID {
-		t.Fatalf("expected client scope with grant_id %s, got %+v", firstRes.Grant.ID, claims)
+	if claims.Scope != contracts.TokenScopeOAuth || claims.GrantID != exRes.Grant.ID {
+		t.Fatalf("expected scope=oauth with grant_id %q, got %+v", exRes.Grant.ID, claims)
 	}
 
-	// 2. RefreshToken 轮换继承 client 作用域；随后吊销 client_grant，立刻阻断刷新与活跃态。
-	rotated, err := svc.RefreshToken(ctx, firstRes.Tokens.RefreshToken)
+	// 4. RefreshToken 轮换继续保持 scope=oauth 与 GrantID；吊销 oauth_grant 后立即作废活跃状态与刷新能力。
+	rotated, err := svc.RefreshToken(ctx, exRes.Tokens.RefreshToken)
 	if err != nil {
-		t.Fatalf("RefreshToken for client grant failed: %v", err)
+		t.Fatalf("RefreshToken for oauth grant failed: %v", err)
 	}
 	rotClaims, err := svc.signer.VerifyAccessToken(rotated.AccessToken)
-	if err != nil {
-		t.Fatalf("VerifyAccessToken after refresh failed: %v", err)
-	}
-	if rotClaims.Scope != contracts.TokenScopeClient || rotClaims.GrantID != firstRes.Grant.ID {
-		t.Fatalf("refreshed token lost client scope/grant_id: %+v", rotClaims)
+	if err != nil || rotClaims.Scope != contracts.TokenScopeOAuth || rotClaims.GrantID != exRes.Grant.ID {
+		t.Fatalf("refreshed oauth token lost scope/grant_id: %+v err=%v", rotClaims, err)
 	}
 
-	if err := svc.RevokeClientGrant(ctx, owner.ID, firstRes.Grant.ID); err != nil {
-		t.Fatalf("RevokeClientGrant failed: %v", err)
+	if err := svc.RevokeOAuthGrant(ctx, owner.ID, exRes.Grant.ID); err != nil {
+		t.Fatalf("RevokeOAuthGrant failed: %v", err)
 	}
-	active, err := svc.IsClientGrantActive(ctx, firstRes.Grant.ID)
+	active, err := svc.IsOAuthGrantActive(ctx, exRes.Grant.ID)
 	if err != nil || active {
-		t.Fatalf("expected client grant inactive after revoke, active=%v err=%v", active, err)
+		t.Fatalf("expected oauth grant inactive after revoke, active=%v err=%v", active, err)
 	}
 	if _, err := svc.RefreshToken(ctx, rotated.RefreshToken); !errors.Is(err, contracts.ErrTokenRevoked) && !errors.Is(err, contracts.ErrRefreshTokenReused) {
 		t.Fatalf("expected refresh rejected after grant revoke, got %v", err)
 	}
 
-	// 3. 过期与手动吊销配对码拒绝兑换。
-	expiredLink, err := svc.CreatePairingLink(ctx, owner.ID, "expired-device", 60)
+	// 5. 过期授权码（>120s）拒绝消费。
+	_, challenge2 := makeTestPKCEPair("verdor_pkce_verifier_secret_expired_case_ABCDEFGHIJKLMNOPQRSTUVWXYZ")
+	expCode, err := svc.CreateOAuthAuthorizationCode(ctx, owner.ID, "verdor-cli", "http://localhost:41111/oauth/callback", challenge2, "S256", "s2", "relay", "CLI")
 	if err != nil {
-		t.Fatalf("CreatePairingLink expired failed: %v", err)
+		t.Fatalf("CreateOAuthAuthorizationCode(expired) failed: %v", err)
 	}
-	*now = now.Add(61 * time.Second)
-	if _, err := svc.ExchangePairingKey(ctx, expiredLink.PlaintextCode, "CLI", "linux/amd64"); !errors.Is(err, contracts.ErrFailedPrecondition) {
-		t.Fatalf("expected ErrFailedPrecondition on expired code, got %v", err)
-	}
-
-	revokedLink, err := svc.CreatePairingLink(ctx, owner.ID, "revoked-device", 300)
-	if err != nil {
-		t.Fatalf("CreatePairingLink revoked failed: %v", err)
-	}
-	if err := svc.RevokePairingLink(ctx, owner.ID, revokedLink.Link.ID); err != nil {
-		t.Fatalf("RevokePairingLink failed: %v", err)
-	}
-	if _, err := svc.ExchangePairingKey(ctx, revokedLink.PlaintextCode, "CLI", "linux/amd64"); !errors.Is(err, contracts.ErrFailedPrecondition) {
-		t.Fatalf("expected ErrFailedPrecondition on revoked code, got %v", err)
+	*now = now.Add(125 * time.Second)
+	if _, err := svc.ExchangeOAuthAuthorizationCode(ctx, "verdor-cli", expCode.Code, "http://localhost:41111/oauth/callback", "verdor_pkce_verifier_secret_expired_case_ABCDEFGHIJKLMNOPQRSTUVWXYZ", "linux/amd64"); !errors.Is(err, contracts.ErrFailedPrecondition) {
+		t.Fatalf("expected ErrFailedPrecondition on expired oauth code, got %v", err)
 	}
 }

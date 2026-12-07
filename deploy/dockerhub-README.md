@@ -35,14 +35,15 @@ docker run -d \
   ghcr.io/verdorai/verdor-hub:latest
 ```
 
-初始化主账号与签发 `vhub_` 中继令牌：
+初始化唯一主账号（所有长期 `vhub_` 节点令牌均在控制台签发一次性接入链接 `https://<hub>#<vhubn_...>` 后，于宿主机经桌面端或 `verdor-cli hub pair <链接>` 兑换生成）：
 
 ```bash
 printf '你的高强度密码\n' | docker exec -i verdor-hub \
   verdor-hub init-owner --data-dir /var/lib/verdor-hub --username admin --password-stdin
 
-docker exec verdor-hub \
-  verdor-hub token create --data-dir /var/lib/verdor-hub --username admin --label my-node
+# 查看已接入节点与长期 vhub_ 令牌脱敏清单：
+docker exec verdor-hub verdor-hub token list --data-dir /var/lib/verdor-hub --username admin
+docker exec verdor-hub verdor-hub node list --data-dir /var/lib/verdor-hub --username admin
 ```
 
 ## 关键环境变量

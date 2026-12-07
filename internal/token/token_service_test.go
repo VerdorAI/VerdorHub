@@ -49,11 +49,8 @@ func TestRelayTokenCreateVerifyExpiryRevokeAndNotifier(t *testing.T) {
 		Now:              func() time.Time { return now },
 	})
 
-	// 1. 创建永久有效令牌，校验 vhub_ 前缀、脱敏前缀与数据库仅存哈希。
-	created, err := svc.CreateRelayToken(ctx, "user-a", "mac-studio", 0)
-	if err != nil {
-		t.Fatalf("CreateRelayToken failed: %v", err)
-	}
+	// 1. 注入长期令牌记录（模拟由 DaemonPairingService 兑换落盘），校验前缀、哈希与列出脱敏。
+	created := seedTestRelayToken(t, store, "user-a", "mac-studio", 0, nowMs)
 	if !strings.HasPrefix(created.PlaintextToken, contracts.RelayTokenPrefix) {
 		t.Fatalf("expected plaintext token prefix %q, got %q", contracts.RelayTokenPrefix, created.PlaintextToken)
 	}
@@ -88,11 +85,8 @@ func TestRelayTokenCreateVerifyExpiryRevokeAndNotifier(t *testing.T) {
 		t.Fatalf("expected ErrUnauthorized for bad prefix, got %v", err)
 	}
 
-	// 3. 创建带过期时间的令牌，超过过期时间后 VerifyRelayToken 返回 ErrUnauthorized。
-	expiring, err := svc.CreateRelayToken(ctx, "user-a", "temp-box", 60)
-	if err != nil {
-		t.Fatalf("CreateRelayToken expiring failed: %v", err)
-	}
+	// 3. 注入带过期时间的令牌，超过过期时间后 VerifyRelayToken 返回 ErrUnauthorized。
+	expiring := seedTestRelayToken(t, store, "user-a", "temp-box", now.Add(60*time.Second).UnixMilli(), nowMs)
 	if _, err := svc.VerifyRelayToken(ctx, expiring.PlaintextToken); err != nil {
 		t.Fatalf("expiring token should be valid before expiry, got %v", err)
 	}
@@ -125,6 +119,30 @@ func TestRelayTokenCreateVerifyExpiryRevokeAndNotifier(t *testing.T) {
 // ==============================
 // 私有控制面通知间谍实现
 // ==============================
+
+func seedTestRelayToken(t *testing.T, store *storage.DBStore, userID, label string, expiresAtMs, createdAtMs int64) contracts.CreatedRelayToken {
+	t.Helper()
+	plain, prefix, hash, err := contracts.GenerateRelayToken()
+	if err != nil {
+		t.Fatalf("GenerateRelayToken failed: %v", err)
+	}
+	rec := contracts.RelayToken{
+		ID:          "tok-" + label,
+		UserID:      userID,
+		Label:       label,
+		TokenPrefix: prefix,
+		TokenHash:   hash,
+		ExpiresAtMs: expiresAtMs,
+		CreatedAtMs: createdAtMs,
+	}
+	if err := store.CreateRelayToken(context.Background(), rec); err != nil {
+		t.Fatalf("seed CreateRelayToken failed: %v", err)
+	}
+	return contracts.CreatedRelayToken{
+		Token:          rec,
+		PlaintextToken: plain,
+	}
+}
 
 type disconnectTokenCall struct {
 	tokenID string

@@ -89,7 +89,7 @@ export interface NodeInfo {
   relayTokenId: string;
 }
 
-export interface PairingLinkInfo {
+export interface DaemonPairingLinkInfo {
   linkId: string;
   label: string;
   codePrefix: string;
@@ -97,15 +97,34 @@ export interface PairingLinkInfo {
   expiresAtMs: string | number;
   consumedAtMs: string | number;
   revokedAtMs: string | number;
+  issuedTokenId: string;
 }
 
-export interface ClientGrantInfo {
+export interface OAuthGrantInfo {
   grantId: string;
-  clientName: string;
+  clientId: string;
+  deviceName: string;
   platform: string;
+  scope: string;
   createdAtMs: string | number;
   lastUsedAtMs: string | number;
   revokedAtMs: string | number;
+}
+
+export interface CreateOAuthAuthorizationCodeInput {
+  clientId: string;
+  redirectUri: string;
+  codeChallenge: string;
+  codeChallengeMethod: string;
+  state: string;
+  scope: string;
+  deviceName: string;
+}
+
+export interface CreateOAuthAuthorizationCodeResponse {
+  code: string;
+  redirectTo: string;
+  expiresAtMs: string | number;
 }
 
 export class HubRpcError extends Error {
@@ -386,13 +405,6 @@ export const hubApi = {
       {},
     ),
 
-  createRelayToken: (label: string, expiresInSec: number) =>
-    authedCall<{ label: string; expiresInSec: number }, { token: RelayTokenInfo; plaintextToken: string }>(
-      'verdor.hub.v1.RelayTokenService',
-      'CreateRelayToken',
-      { label, expiresInSec },
-    ),
-
   revokeRelayToken: (tokenId: string) =>
     authedCall<{ tokenId: string }, Record<string, never>>('verdor.hub.v1.RelayTokenService', 'RevokeRelayToken', {
       tokenId,
@@ -406,38 +418,45 @@ export const hubApi = {
       daemonId,
     }),
 
-  createPairingLink: (label: string, ttlSec: number) =>
-    authedCall<{ label: string; ttlSec: number }, { link: PairingLinkInfo; plaintextCode: string }>(
-      'verdor.hub.v1.ClientPairingService',
-      'CreatePairingLink',
+  createDaemonPairingLink: (label: string, ttlSec: number) =>
+    authedCall<{ label: string; ttlSec: number }, { link: DaemonPairingLinkInfo; plaintextCode: string }>(
+      'verdor.hub.v1.DaemonPairingService',
+      'CreateDaemonPairingLink',
       { label, ttlSec },
     ),
 
-  listPairingLinks: () =>
-    authedCall<Record<string, never>, { links?: PairingLinkInfo[] }>(
-      'verdor.hub.v1.ClientPairingService',
-      'ListPairingLinks',
+  listDaemonPairingLinks: () =>
+    authedCall<Record<string, never>, { links?: DaemonPairingLinkInfo[] }>(
+      'verdor.hub.v1.DaemonPairingService',
+      'ListDaemonPairingLinks',
       {},
     ),
 
-  revokePairingLink: (linkId: string) =>
+  revokeDaemonPairingLink: (linkId: string) =>
     authedCall<{ linkId: string }, Record<string, never>>(
-      'verdor.hub.v1.ClientPairingService',
-      'RevokePairingLink',
+      'verdor.hub.v1.DaemonPairingService',
+      'RevokeDaemonPairingLink',
       { linkId },
     ),
 
-  listClientGrants: () =>
-    authedCall<Record<string, never>, { grants?: ClientGrantInfo[] }>(
-      'verdor.hub.v1.ClientPairingService',
-      'ListClientGrants',
+  createOAuthAuthorizationCode: (input: CreateOAuthAuthorizationCodeInput) =>
+    authedCall<CreateOAuthAuthorizationCodeInput, CreateOAuthAuthorizationCodeResponse>(
+      'verdor.hub.v1.OAuthService',
+      'CreateOAuthAuthorizationCode',
+      input,
+    ),
+
+  listOAuthGrants: () =>
+    authedCall<Record<string, never>, { grants?: OAuthGrantInfo[] }>(
+      'verdor.hub.v1.OAuthService',
+      'ListOAuthGrants',
       {},
     ),
 
-  revokeClientGrant: (grantId: string) =>
+  revokeOAuthGrant: (grantId: string) =>
     authedCall<{ grantId: string }, Record<string, never>>(
-      'verdor.hub.v1.ClientPairingService',
-      'RevokeClientGrant',
+      'verdor.hub.v1.OAuthService',
+      'RevokeOAuthGrant',
       { grantId },
     ),
 };

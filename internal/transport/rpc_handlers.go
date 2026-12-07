@@ -33,9 +33,14 @@ type NodeDirectoryRPCHandler struct {
 	svc contracts.NodeDirectoryService
 }
 
-// ClientPairingRPCHandler 将 [contracts.ClientPairingService] 适配为 verdor.hub.v1.ClientPairingService Connect 处理器。
-type ClientPairingRPCHandler struct {
-	svc contracts.ClientPairingService
+// DaemonPairingRPCHandler 将 [contracts.DaemonPairingService] 适配为 verdor.hub.v1.DaemonPairingService Connect 处理器。
+type DaemonPairingRPCHandler struct {
+	svc contracts.DaemonPairingService
+}
+
+// OAuthRPCHandler 将 [contracts.OAuthService] 适配为 verdor.hub.v1.OAuthService Connect 处理器。
+type OAuthRPCHandler struct {
+	svc contracts.OAuthService
 }
 
 var (
@@ -43,7 +48,8 @@ var (
 	_ hubv1connect.MfaServiceHandler           = (*MfaRPCHandler)(nil)
 	_ hubv1connect.RelayTokenServiceHandler    = (*RelayTokenRPCHandler)(nil)
 	_ hubv1connect.NodeDirectoryServiceHandler = (*NodeDirectoryRPCHandler)(nil)
-	_ hubv1connect.ClientPairingServiceHandler = (*ClientPairingRPCHandler)(nil)
+	_ hubv1connect.DaemonPairingServiceHandler = (*DaemonPairingRPCHandler)(nil)
+	_ hubv1connect.OAuthServiceHandler         = (*OAuthRPCHandler)(nil)
 )
 
 // GetServerPolicy 返回当前实例的注册策略、主账号初始化状态、MFA 策略与 Passkey 可用性。
@@ -382,26 +388,7 @@ func (h *MfaRPCHandler) RegenerateRecoveryCodes(
 	}), nil
 }
 
-// CreateRelayToken 为当前登录账号签发新的 vhub_* Relay 中心令牌，明文仅此一次返回。
-func (h *RelayTokenRPCHandler) CreateRelayToken(
-	ctx context.Context,
-	req *connect.Request[hubv1.CreateRelayTokenRequest],
-) (*connect.Response[hubv1.CreateRelayTokenResponse], error) {
-	claims, ok := ClaimsFromContext(ctx)
-	if !ok {
-		return nil, mapDomainError(contracts.ErrUnauthorized)
-	}
-	created, err := h.svc.CreateRelayToken(ctx, claims.UserID, req.Msg.GetLabel(), req.Msg.GetExpiresInSec())
-	if err != nil {
-		return nil, mapDomainError(err)
-	}
-	return connect.NewResponse(&hubv1.CreateRelayTokenResponse{
-		Token:          toProtoRelayTokenInfo(created.Token),
-		PlaintextToken: created.PlaintextToken,
-	}), nil
-}
-
-// ListRelayTokens 列出当前登录账号名下全部 Relay 中心令牌的脱敏元数据。
+// ListRelayTokens 列出当前登录账号名下全部长期节点令牌的脱敏元数据。
 func (h *RelayTokenRPCHandler) ListRelayTokens(
 	ctx context.Context,
 	_ *connect.Request[hubv1.ListRelayTokensRequest],
@@ -583,131 +570,172 @@ func toProtoRelayTokenInfo(t contracts.RelayToken) *hubv1.RelayTokenInfo {
 }
 
 // ==============================
-// ClientPairingRPCHandler 方法实现
+// DaemonPairingRPCHandler 与 OAuthRPCHandler 方法实现
 // ==============================
 
-// CreatePairingLink 创建短期一次性客户端配对码（plaintext_code 仅本次返回一次）。
-func (h *ClientPairingRPCHandler) CreatePairingLink(
+// CreateDaemonPairingLink 创建短期一次性节点临时配对码（plaintext_code 仅本次返回一次）。
+func (h *DaemonPairingRPCHandler) CreateDaemonPairingLink(
 	ctx context.Context,
-	req *connect.Request[hubv1.CreatePairingLinkRequest],
-) (*connect.Response[hubv1.CreatePairingLinkResponse], error) {
+	req *connect.Request[hubv1.CreateDaemonPairingLinkRequest],
+) (*connect.Response[hubv1.CreateDaemonPairingLinkResponse], error) {
 	claims, ok := ClaimsFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
 	}
-	created, err := h.svc.CreatePairingLink(ctx, claims.UserID, req.Msg.GetLabel(), req.Msg.GetTtlSec())
+	created, err := h.svc.CreateDaemonPairingLink(ctx, claims.UserID, req.Msg.GetLabel(), req.Msg.GetTtlSec())
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	return connect.NewResponse(&hubv1.CreatePairingLinkResponse{
-		Link:          toProtoPairingLinkInfo(created.Link),
+	return connect.NewResponse(&hubv1.CreateDaemonPairingLinkResponse{
+		Link:          toProtoDaemonPairingLinkInfo(created.Link),
 		PlaintextCode: created.PlaintextCode,
 	}), nil
 }
 
-// ListPairingLinks 列出当前账号名下全部客户端配对链接记录。
-func (h *ClientPairingRPCHandler) ListPairingLinks(
+// ListDaemonPairingLinks 列出当前账号名下全部节点临时配对链接记录。
+func (h *DaemonPairingRPCHandler) ListDaemonPairingLinks(
 	ctx context.Context,
-	_ *connect.Request[hubv1.ListPairingLinksRequest],
-) (*connect.Response[hubv1.ListPairingLinksResponse], error) {
+	_ *connect.Request[hubv1.ListDaemonPairingLinksRequest],
+) (*connect.Response[hubv1.ListDaemonPairingLinksResponse], error) {
 	claims, ok := ClaimsFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
 	}
-	links, err := h.svc.ListPairingLinks(ctx, claims.UserID)
+	links, err := h.svc.ListDaemonPairingLinks(ctx, claims.UserID)
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	out := make([]*hubv1.PairingLinkInfo, 0, len(links))
+	out := make([]*hubv1.DaemonPairingLinkInfo, 0, len(links))
 	for _, item := range links {
-		out = append(out, toProtoPairingLinkInfo(item))
+		out = append(out, toProtoDaemonPairingLinkInfo(item))
 	}
-	return connect.NewResponse(&hubv1.ListPairingLinksResponse{Links: out}), nil
+	return connect.NewResponse(&hubv1.ListDaemonPairingLinksResponse{Links: out}), nil
 }
 
-// RevokePairingLink 主动吊销尚未被消费的一次性配对码。
-func (h *ClientPairingRPCHandler) RevokePairingLink(
+// RevokeDaemonPairingLink 主动吊销尚未被兑换的一次性节点临时配对码。
+func (h *DaemonPairingRPCHandler) RevokeDaemonPairingLink(
 	ctx context.Context,
-	req *connect.Request[hubv1.RevokePairingLinkRequest],
-) (*connect.Response[hubv1.RevokePairingLinkResponse], error) {
+	req *connect.Request[hubv1.RevokeDaemonPairingLinkRequest],
+) (*connect.Response[hubv1.RevokeDaemonPairingLinkResponse], error) {
 	claims, ok := ClaimsFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
 	}
-	if err := h.svc.RevokePairingLink(ctx, claims.UserID, req.Msg.GetLinkId()); err != nil {
+	if err := h.svc.RevokeDaemonPairingLink(ctx, claims.UserID, req.Msg.GetLinkId()); err != nil {
 		return nil, mapDomainError(err)
 	}
-	return connect.NewResponse(&hubv1.RevokePairingLinkResponse{}), nil
+	return connect.NewResponse(&hubv1.RevokeDaemonPairingLinkResponse{}), nil
 }
 
-// ExchangePairingKey 原子消费一次性配对码并签发 scope=client 双令牌。
-func (h *ClientPairingRPCHandler) ExchangePairingKey(
+// ExchangeDaemonPairingKey 免前置登录原子核销节点临时码，签发并返回唯一长期 vhub_ 节点令牌。
+func (h *DaemonPairingRPCHandler) ExchangeDaemonPairingKey(
 	ctx context.Context,
-	req *connect.Request[hubv1.ExchangePairingKeyRequest],
-) (*connect.Response[hubv1.ExchangePairingKeyResponse], error) {
-	res, err := h.svc.ExchangePairingKey(ctx, req.Msg.GetPairingCode(), req.Msg.GetClientName(), req.Msg.GetPlatform())
+	req *connect.Request[hubv1.ExchangeDaemonPairingKeyRequest],
+) (*connect.Response[hubv1.ExchangeDaemonPairingKeyResponse], error) {
+	res, err := h.svc.ExchangeDaemonPairingKey(
+		ctx,
+		req.Msg.GetPairingCode(),
+		req.Msg.GetDaemonId(),
+		req.Msg.GetHostname(),
+		req.Msg.GetOsArch(),
+		req.Msg.GetLabel(),
+	)
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	return connect.NewResponse(&hubv1.ExchangePairingKeyResponse{
-		Tokens:     toProtoAuthTokens(res.Tokens),
-		Grant:      toProtoClientGrantInfo(res.Grant),
+	return connect.NewResponse(&hubv1.ExchangeDaemonPairingKeyResponse{
+		RelayToken: res.RelayToken,
+		Token:      toProtoRelayTokenInfo(res.Token),
 		HubVersion: res.HubVersion,
+		Username:   res.Username,
 	}), nil
 }
 
-// ListClientGrants 列出当前账号名下全部已配对客户端授权记录。
-func (h *ClientPairingRPCHandler) ListClientGrants(
+// CreateOAuthAuthorizationCode 为已登录 Hub Web 管理端签发一次性 OAuth2 PKCE 授权码与安全回调地址。
+func (h *OAuthRPCHandler) CreateOAuthAuthorizationCode(
 	ctx context.Context,
-	_ *connect.Request[hubv1.ListClientGrantsRequest],
-) (*connect.Response[hubv1.ListClientGrantsResponse], error) {
+	req *connect.Request[hubv1.CreateOAuthAuthorizationCodeRequest],
+) (*connect.Response[hubv1.CreateOAuthAuthorizationCodeResponse], error) {
 	claims, ok := ClaimsFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
 	}
-	grants, err := h.svc.ListClientGrants(ctx, claims.UserID)
+	created, err := h.svc.CreateOAuthAuthorizationCode(
+		ctx,
+		claims.UserID,
+		req.Msg.GetClientId(),
+		req.Msg.GetRedirectUri(),
+		req.Msg.GetCodeChallenge(),
+		req.Msg.GetCodeChallengeMethod(),
+		req.Msg.GetState(),
+		req.Msg.GetScope(),
+		req.Msg.GetDeviceName(),
+	)
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	out := make([]*hubv1.ClientGrantInfo, 0, len(grants))
-	for _, item := range grants {
-		out = append(out, toProtoClientGrantInfo(item))
-	}
-	return connect.NewResponse(&hubv1.ListClientGrantsResponse{Grants: out}), nil
+	return connect.NewResponse(&hubv1.CreateOAuthAuthorizationCodeResponse{
+		Code:        created.Code,
+		RedirectTo:  created.RedirectTo,
+		ExpiresAtMs: created.ExpiresAtMs,
+	}), nil
 }
 
-// RevokeClientGrant 吊销指定客户端授权并同步作废全部关联刷新令牌。
-func (h *ClientPairingRPCHandler) RevokeClientGrant(
+// ListOAuthGrants 列出当前账号名下全部已授权控制端设备记录。
+func (h *OAuthRPCHandler) ListOAuthGrants(
 	ctx context.Context,
-	req *connect.Request[hubv1.RevokeClientGrantRequest],
-) (*connect.Response[hubv1.RevokeClientGrantResponse], error) {
+	_ *connect.Request[hubv1.ListOAuthGrantsRequest],
+) (*connect.Response[hubv1.ListOAuthGrantsResponse], error) {
 	claims, ok := ClaimsFromContext(ctx)
 	if !ok {
 		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
 	}
-	if err := h.svc.RevokeClientGrant(ctx, claims.UserID, req.Msg.GetGrantId()); err != nil {
+	grants, err := h.svc.ListOAuthGrants(ctx, claims.UserID)
+	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	return connect.NewResponse(&hubv1.RevokeClientGrantResponse{}), nil
+	out := make([]*hubv1.OAuthGrantInfo, 0, len(grants))
+	for _, item := range grants {
+		out = append(out, toProtoOAuthGrantInfo(item))
+	}
+	return connect.NewResponse(&hubv1.ListOAuthGrantsResponse{Grants: out}), nil
 }
 
-func toProtoPairingLinkInfo(l contracts.ClientPairingCode) *hubv1.PairingLinkInfo {
-	return &hubv1.PairingLinkInfo{
-		LinkId:       l.ID,
-		Label:        l.Label,
-		CodePrefix:   l.CodePrefix,
-		CreatedAtMs:  l.CreatedAtMs,
-		ExpiresAtMs:  l.ExpiresAtMs,
-		ConsumedAtMs: l.ConsumedAtMs,
-		RevokedAtMs:  l.RevokedAtMs,
+// RevokeOAuthGrant 吊销指定控制端的 OAuth2 授权并即时阻断其后续 RPC 与刷新令牌。
+func (h *OAuthRPCHandler) RevokeOAuthGrant(
+	ctx context.Context,
+	req *connect.Request[hubv1.RevokeOAuthGrantRequest],
+) (*connect.Response[hubv1.RevokeOAuthGrantResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
+	}
+	if err := h.svc.RevokeOAuthGrant(ctx, claims.UserID, req.Msg.GetGrantId()); err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.RevokeOAuthGrantResponse{}), nil
+}
+
+func toProtoDaemonPairingLinkInfo(l contracts.DaemonPairingCode) *hubv1.DaemonPairingLinkInfo {
+	return &hubv1.DaemonPairingLinkInfo{
+		LinkId:        l.ID,
+		Label:         l.Label,
+		CodePrefix:    l.CodePrefix,
+		CreatedAtMs:   l.CreatedAtMs,
+		ExpiresAtMs:   l.ExpiresAtMs,
+		ConsumedAtMs:  l.ConsumedAtMs,
+		RevokedAtMs:   l.RevokedAtMs,
+		IssuedTokenId: l.IssuedTokenID,
 	}
 }
 
-func toProtoClientGrantInfo(g contracts.ClientGrant) *hubv1.ClientGrantInfo {
-	return &hubv1.ClientGrantInfo{
+func toProtoOAuthGrantInfo(g contracts.OAuthGrant) *hubv1.OAuthGrantInfo {
+	return &hubv1.OAuthGrantInfo{
 		GrantId:      g.ID,
-		ClientName:   g.ClientName,
+		ClientId:     g.ClientID,
+		DeviceName:   g.DeviceName,
 		Platform:     g.Platform,
+		Scope:        g.Scope,
 		CreatedAtMs:  g.CreatedAtMs,
 		LastUsedAtMs: g.LastUsedAtMs,
 		RevokedAtMs:  g.RevokedAtMs,

@@ -93,10 +93,10 @@ func TestJWTScopeHardIsolationAndMFAEndToEnd(t *testing.T) {
 	_, err = nodeClient.OpenRelaySession(ctx, openRelayReq)
 	assertEnrollDenied("OpenRelaySession", err)
 
-	createTokReq := connect.NewRequest(&hubv1.CreateRelayTokenRequest{Label: "hack"})
-	createTokReq.Header().Set("Authorization", "Bearer "+enrollToken)
-	_, err = tokenClient.CreateRelayToken(ctx, createTokReq)
-	assertEnrollDenied("CreateRelayToken", err)
+	listTokReq := connect.NewRequest(&hubv1.ListRelayTokensRequest{})
+	listTokReq.Header().Set("Authorization", "Bearer "+enrollToken)
+	_, err = tokenClient.ListRelayTokens(ctx, listTokReq)
+	assertEnrollDenied("ListRelayTokens", err)
 
 	changePassReq := connect.NewRequest(&hubv1.ChangePasswordRequest{CurrentPassword: "OwnerScopeSecret1!", NewPassword: "NewPassword123!"})
 	changePassReq.Header().Set("Authorization", "Bearer "+enrollToken)
@@ -182,10 +182,10 @@ func TestJWTScopeHardIsolationAndMFAEndToEnd(t *testing.T) {
 			_, err := nodeClient.ListMyNodes(ctx, req)
 			return err
 		}},
-		{"CreateRelayToken", func() error {
-			req := connect.NewRequest(&hubv1.CreateRelayTokenRequest{Label: "x"})
+		{"ListRelayTokens", func() error {
+			req := connect.NewRequest(&hubv1.ListRelayTokensRequest{})
 			req.Header().Set("Authorization", "Bearer "+verifyToken)
-			_, err := tokenClient.CreateRelayToken(ctx, req)
+			_, err := tokenClient.ListRelayTokens(ctx, req)
 			return err
 		}},
 		{"ChangePassword", func() error {

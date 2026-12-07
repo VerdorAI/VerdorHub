@@ -209,8 +209,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
             </h2>
             <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
               {policy.registrationMode === 'REGISTRATION_MODE_CLOSED_SINGLE_OWNER'
-                ? '本实例仅允许主账号登录管理设备与签发客户端配对密钥'
-                : '登录账号后可管理名下设备并生成客户端配对链接'}
+                ? '本实例仅允许主账号登录管理在线节点、签发节点接入链接与控制端授权'
+                : '登录账号后可管理名下节点、签发节点接入链接并授权控制端'}
             </p>
           </div>
 

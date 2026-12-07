@@ -117,31 +117,46 @@ type MfaRepository interface {
 	ResetUserMFA(ctx context.Context, userID string) error
 }
 
-// ClientPairingRepository 定义一次性客户端配对码与客户端授权会话的持久化访问接口。
-type ClientPairingRepository interface {
-	// CreatePairingCode 写入一条新的一次性客户端配对码脱敏记录。
-	CreatePairingCode(ctx context.Context, code ClientPairingCode) error
-	// ListPairingCodesByUser 按创建时间倒序列出指定账号名下全部配对码记录。
-	ListPairingCodesByUser(ctx context.Context, userID string) ([]ClientPairingCode, error)
-	// RevokePairingCode 仅当配对码归属 userID 且尚未消费时标记吊销；不存在或不属于该用户返回 [ErrNotFound]。
-	RevokePairingCode(ctx context.Context, userID, linkID string, revokedAtMs int64) error
-	// ConsumePairingAndCreateGrant 在单事务内原子核销未过期、未消费、未吊销的一次性配对码，
-	// 同步创建 client_grants 记录与首条 scope=client 刷新令牌，并返回关联用户与新授权记录。
-	ConsumePairingAndCreateGrant(
+// DaemonPairingRepository 定义节点临时配对码及兑换长期 vhub_ 令牌的持久化访问接口。
+type DaemonPairingRepository interface {
+	// CreateDaemonPairingCode 写入一条新的守护端临时配对码脱敏记录。
+	CreateDaemonPairingCode(ctx context.Context, code DaemonPairingCode) error
+	// ListDaemonPairingCodesByUser 按创建时间倒序列出指定账号名下全部临时配对记录。
+	ListDaemonPairingCodesByUser(ctx context.Context, userID string) ([]DaemonPairingCode, error)
+	// RevokeDaemonPairingCode 仅当临时码归属 userID 且尚未兑换时标记吊销；不存在或不属于该用户返回 [ErrNotFound]。
+	RevokeDaemonPairingCode(ctx context.Context, userID, linkID string, revokedAtMs int64) error
+	// ConsumeDaemonPairingAndCreateRelayToken 在单事务内原子核销有效的临时配对码并写入长期 vhub_ 节点令牌。
+	ConsumeDaemonPairingAndCreateRelayToken(
 		ctx context.Context,
 		codeHash string,
 		nowMs int64,
-		grant ClientGrant,
-		refreshToken RefreshToken,
-	) (*User, *ClientGrant, error)
-	// GetClientGrantByID 按 ID 查询客户端授权记录；不存在时返回 [ErrNotFound]。
-	GetClientGrantByID(ctx context.Context, grantID string) (*ClientGrant, error)
-	// ListClientGrantsByUser 按创建时间倒序列出指定账号名下全部客户端授权记录。
-	ListClientGrantsByUser(ctx context.Context, userID string) ([]ClientGrant, error)
-	// RevokeClientGrant 在单事务内吊销归属 userID 的客户端授权并作废全部关联 Refresh Token。
-	RevokeClientGrant(ctx context.Context, userID, grantID string, revokedAtMs int64) error
-	// TouchClientGrantLastUsed 更新客户端授权最近活跃时间戳。
-	TouchClientGrantLastUsed(ctx context.Context, grantID string, usedAtMs int64) error
+		buildToken func(link DaemonPairingCode) (RelayToken, error),
+	) (*User, *RelayToken, error)
+}
+
+// OAuthRepository 定义 Hub 自建 OAuth2 + PKCE 授权码与控制端授权记录持久化接口。
+type OAuthRepository interface {
+	// CreateOAuthAuthCode 写入一条短期一次性 OAuth2 授权码记录。
+	CreateOAuthAuthCode(ctx context.Context, authCode OAuthAuthCode) error
+	// ConsumeOAuthCodeAndCreateGrant 在单事务内原子消费未过期、未消费且匹配 client_id/redirect_uri 的授权码，
+	// 同步创建 oauth_grants 与首条 scope=oauth 刷新令牌（允许调用方传入 verifyChallenge 回调完成 PKCE S256 常量时间比对）。
+	ConsumeOAuthCodeAndCreateGrant(
+		ctx context.Context,
+		codeHash string,
+		clientID string,
+		redirectURI string,
+		nowMs int64,
+		verifyChallenge func(storedChallenge, method string) error,
+		buildGrantAndRefresh func(authCode OAuthAuthCode) (OAuthGrant, RefreshToken, error),
+	) (*User, *OAuthGrant, error)
+	// GetOAuthGrantByID 按 ID 查询 OAuth 控制端授权记录；不存在时返回 [ErrNotFound]。
+	GetOAuthGrantByID(ctx context.Context, grantID string) (*OAuthGrant, error)
+	// ListOAuthGrantsByUser 按创建时间倒序列出指定账号名下全部 OAuth 控制端授权记录。
+	ListOAuthGrantsByUser(ctx context.Context, userID string) ([]OAuthGrant, error)
+	// RevokeOAuthGrant 在单事务内吊销归属 userID 的 OAuth 控制端授权并作废全部关联 Refresh Token。
+	RevokeOAuthGrant(ctx context.Context, userID, grantID string, revokedAtMs int64) error
+	// TouchOAuthGrantLastUsed 更新 OAuth 控制端授权最近活跃时间。
+	TouchOAuthGrantLastUsed(ctx context.Context, grantID string, usedAtMs int64) error
 }
 
 // Store 聚合 VerdorHub 全部持久化仓储能力与生命周期管理。
@@ -151,7 +166,8 @@ type Store interface {
 	RelayTokenRepository
 	NodeRepository
 	MfaRepository
-	ClientPairingRepository
+	DaemonPairingRepository
+	OAuthRepository
 	// Driver 返回当前底层驱动名称（"sqlite" 或 "postgres"）。
 	Driver() string
 	// Close 优雅关闭底层数据库连接池。

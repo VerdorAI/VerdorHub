@@ -13,8 +13,8 @@ import (
 type TokenSigner interface {
 	// SignAccessToken 为指定账号签发正式（scope=full）短期 JWT Access Token。
 	SignAccessToken(user User) (token string, expiresAtMs int64, err error)
-	// SignClientToken 为指定账号与已授权客户端（scope=client）签发短期 JWT Access Token。
-	SignClientToken(user User, grantID string) (token string, expiresAtMs int64, err error)
+	// SignOAuthToken 为纯控制端 OAuth2（scope=oauth）签发绑定 grant_id 的短期 JWT Access Token。
+	SignOAuthToken(user User, grantID string) (token string, expiresAtMs int64, err error)
 	// SignScopedToken 为指定账号按给定作用域与有效期签发 JWT（如 mfa_verify / mfa_enroll）。
 	SignScopedToken(user User, scope TokenScope, ttl time.Duration) (token string, expiresAtMs int64, err error)
 	// VerifyAccessToken 校验 JWT 签名、时效与作废状态并解析出含作用域的 [AuthClaims]。
@@ -106,11 +106,9 @@ type MfaService interface {
 	RegenerateRecoveryCodes(ctx context.Context, userID, currentPassword, totpCode string) ([]string, error)
 }
 
-// RelayTokenService 定义 Relay 中心令牌管理业务接口。
+// RelayTokenService 定义长期 vhub_ 节点令牌的列表查询与吊销业务接口（签发统一走 DaemonPairingService）。
 type RelayTokenService interface {
 	RelayTokenVerifier
-	// CreateRelayToken 为指定账号签发新的 vhub_* 令牌，明文仅本次返回。
-	CreateRelayToken(ctx context.Context, userID, label string, expiresInSec int64) (CreatedRelayToken, error)
 	// ListRelayTokens 列出指定账号名下全部令牌的脱敏元数据。
 	ListRelayTokens(ctx context.Context, userID string) ([]RelayToken, error)
 	// RevokeRelayToken 吊销归属指定账号的令牌并即时踢下线关联在线 Daemon。
@@ -129,25 +127,41 @@ type NodeDirectoryService interface {
 	OpenRelaySession(ctx context.Context, userID, daemonID string) (RelaySessionInfo, error)
 }
 
-// ClientGrantVerifier 供鉴权拦截器实时校验 scope=client 对应的客户端授权是否仍活跃未吊销。
-type ClientGrantVerifier interface {
-	// IsClientGrantActive 检查指定 client_grant 是否存在且未被吊销。
-	IsClientGrantActive(ctx context.Context, grantID string) (bool, error)
+// DaemonPairingService 定义唯一节点令牌的临时签发与长期 vhub_ 兑换业务接口。
+type DaemonPairingService interface {
+	// CreateDaemonPairingLink 创建短期一次性临时节点配对码（默认 10 分钟），明文仅本次返回一次。
+	CreateDaemonPairingLink(ctx context.Context, userID, label string, ttlSec int64) (CreatedDaemonPairingLink, error)
+	// ListDaemonPairingLinks 列出指定账号名下全部节点临时配对链接记录。
+	ListDaemonPairingLinks(ctx context.Context, userID string) ([]DaemonPairingCode, error)
+	// RevokeDaemonPairingLink 主动吊销尚未兑换的临时节点配对码。
+	RevokeDaemonPairingLink(ctx context.Context, userID, linkID string) error
+	// ExchangeDaemonPairingKey 免前置登录原子核销临时配对码，生成并返还唯一长期 vhub_ 节点令牌。
+	ExchangeDaemonPairingKey(ctx context.Context, pairingCode, daemonID, hostname, osArch, label string) (ExchangeDaemonPairingResult, error)
 }
 
-// ClientPairingService 定义一次性客户端配对链接与已接入客户端授权管理业务接口。
-type ClientPairingService interface {
-	ClientGrantVerifier
-	// CreatePairingLink 为指定账号创建短期一次性客户端配对码（默认 5 分钟），明文仅本次返回一次。
-	CreatePairingLink(ctx context.Context, userID, label string, ttlSec int64) (CreatedPairingLink, error)
-	// ListPairingLinks 列出当前账号名下全部客户端配对记录（按创建时间倒序）。
-	ListPairingLinks(ctx context.Context, userID string) ([]ClientPairingCode, error)
-	// RevokePairingLink 主动吊销归属指定账号、尚未消费的配对码。
-	RevokePairingLink(ctx context.Context, userID, linkID string) error
-	// ExchangePairingKey 免前置登录原子核销一次性配对码，创建客户端授权并签发 scope=client 双令牌。
-	ExchangePairingKey(ctx context.Context, pairingCode, clientName, platform string) (ExchangePairingResult, error)
-	// ListClientGrants 列出指定账号名下全部已配对客户端授权记录。
-	ListClientGrants(ctx context.Context, userID string) ([]ClientGrant, error)
-	// RevokeClientGrant 吊销归属指定账号的客户端授权并同步作废全部关联 Refresh Token。
-	RevokeClientGrant(ctx context.Context, userID, grantID string) error
+// OAuthGrantVerifier 供鉴权拦截器实时校验 scope=oauth 对应的控制端授权是否仍活跃未吊销。
+type OAuthGrantVerifier interface {
+	// IsOAuthGrantActive 检查指定 oauth_grant 是否存在且未被吊销。
+	IsOAuthGrantActive(ctx context.Context, grantID string) (bool, error)
+}
+
+// OAuthService 定义 Hub 自建 OAuth2 + PKCE 授权中心业务接口（服务纯控制机与手机端）。
+type OAuthService interface {
+	OAuthGrantVerifier
+	// ValidateAuthorizeRequest 校验 OAuth2 公开 client_id、PKCE S256 与允许的 redirect_uri 白名单。
+	ValidateAuthorizeRequest(clientID, redirectURI, codeChallenge, codeChallengeMethod string) error
+	// CreateOAuthAuthorizationCode 为已登录网页管理端签发 120 秒一次性 OAuth2 授权码与完整安全 redirect_to。
+	CreateOAuthAuthorizationCode(
+		ctx context.Context,
+		userID, clientID, redirectURI, codeChallenge, codeChallengeMethod, state, scope, deviceName string,
+	) (CreatedOAuthAuthCode, error)
+	// ExchangeOAuthAuthorizationCode 核验 PKCE code_verifier 并一次性消费授权码，建 oauth_grants 后签发 scope=oauth 双令牌。
+	ExchangeOAuthAuthorizationCode(
+		ctx context.Context,
+		clientID, code, redirectURI, codeVerifier, platform string,
+	) (OAuthTokenExchangeResult, error)
+	// ListOAuthGrants 列出指定账号名下全部已授权控制端设备列表。
+	ListOAuthGrants(ctx context.Context, userID string) ([]OAuthGrant, error)
+	// RevokeOAuthGrant 吊销归属指定账号的 OAuth2 控制端授权并连带作废全部关联 Refresh Token。
+	RevokeOAuthGrant(ctx context.Context, userID, grantID string) error
 }

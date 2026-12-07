@@ -67,24 +67,20 @@ func TestCLIInitOwnerTokenAndNodeSubcommands(t *testing.T) {
 		t.Fatalf("expected exit 1 for duplicate init-owner, got %d", code)
 	}
 
-	// 2. token create 创建 vhub_* 令牌并解析 token_id 与明文。
+	// 2. token create 入口已废除（统一经由 DaemonPairingService 临时换长期）；校验拒绝并直接用仓储注入测试令牌。
 	stdout.Reset()
 	stderr.Reset()
-	code = run(
+	if code := run(
 		[]string{"token", "create", "--data-dir", dataDir, "--username", "admin", "--label", "mac-studio"},
 		nil,
 		&stdout,
 		&stderr,
-	)
-	if code != 0 {
-		t.Fatalf("token create failed: code=%d stderr=%q", code, stderr.String())
+	); code != 2 {
+		t.Fatalf("expected exit 2 for removed token create subcommand, got %d stderr=%q", code, stderr.String())
 	}
-	kv := parseKVLines(stdout.String())
-	tokenID := kv["token_id"]
-	plaintext := kv["token"]
-	if tokenID == "" || !strings.HasPrefix(plaintext, contracts.RelayTokenPrefix) || kv["label"] != "mac-studio" {
-		t.Fatalf("unexpected token create output:\n%s", stdout.String())
-	}
+
+	tokenID := "tok-cli-01"
+	seedTokenInSQLite(t, filepath.Join(dataDir, "hub.sqlite3"), "admin", tokenID, "mac-studio")
 
 	// 3. token list 验证列出 active 状态令牌。
 	stdout.Reset()
@@ -345,6 +341,39 @@ func parseKVLines(out string) map[string]string {
 		}
 	}
 	return res
+}
+
+func seedTokenInSQLite(t *testing.T, dbPath, username, tokenID, label string) {
+	t.Helper()
+	store, err := storage.Open(config.StorageConfig{
+		Driver:     storage.DriverSQLite,
+		SQLitePath: dbPath,
+	})
+	if err != nil {
+		t.Fatalf("open sqlite for token seed failed: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	user, err := store.GetUserByUsername(ctx, contracts.NormalizeUsername(username))
+	if err != nil {
+		t.Fatalf("lookup user for token seed failed: %v", err)
+	}
+	_, prefix, hash, err := contracts.GenerateRelayToken()
+	if err != nil {
+		t.Fatalf("GenerateRelayToken failed: %v", err)
+	}
+	nowMs := time.Now().UTC().UnixMilli()
+	if err := store.CreateRelayToken(ctx, contracts.RelayToken{
+		ID:          tokenID,
+		UserID:      user.ID,
+		Label:       label,
+		TokenPrefix: prefix,
+		TokenHash:   hash,
+		CreatedAtMs: nowMs,
+	}); err != nil {
+		t.Fatalf("seed CreateRelayToken failed: %v", err)
+	}
 }
 
 func seedNodeInSQLite(t *testing.T, dbPath, username, tokenID, daemonID, hostname, osArch string, pubKey []byte) {

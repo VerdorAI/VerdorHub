@@ -79,16 +79,16 @@ func (s *JWTSigner) SignAccessToken(user contracts.User) (string, int64, error) 
 	return s.SignScopedToken(user, contracts.TokenScopeFull, s.ttl)
 }
 
-// SignClientToken 为指定账号与已授权客户端签发 scope=client 的短期 HS256 Access Token（内嵌 grant_id），
-// 用于一次性配对后的客户端会话，服务端将实时核验 grant_id 活跃态。
-func (s *JWTSigner) SignClientToken(user contracts.User, grantID string) (string, int64, error) {
+// SignOAuthToken 为纯控制端 OAuth2（scope=oauth）签发短期 HS256 Access Token（内嵌 grant_id），
+// 服务端将实时核验对应 oauth_grant 活跃态，支持即时吊销。
+func (s *JWTSigner) SignOAuthToken(user contracts.User, grantID string) (string, int64, error) {
 	if s == nil {
 		return "", 0, fmt.Errorf("%w: jwt signer is nil", contracts.ErrConfigInvalid)
 	}
 	if strings.TrimSpace(grantID) == "" {
-		return "", 0, fmt.Errorf("%w: grant_id is required to sign client token", contracts.ErrInvalidArgument)
+		return "", 0, fmt.Errorf("%w: grant_id is required to sign oauth token", contracts.ErrInvalidArgument)
 	}
-	return s.signToken(user, contracts.TokenScopeClient, strings.TrimSpace(grantID), s.ttl)
+	return s.signToken(user, contracts.TokenScopeOAuth, strings.TrimSpace(grantID), s.ttl)
 }
 
 // SignScopedToken 为指定账号签发包含 sub、username、role、scope、jti、iat、exp 的 HS256 JWT，
@@ -178,7 +178,7 @@ func (s *JWTSigner) VerifyAccessToken(tokenStr string) (*contracts.AuthClaims, e
 	if !scope.Valid() {
 		return nil, contracts.ErrUnauthorized
 	}
-	if scope == contracts.TokenScopeClient && strings.TrimSpace(claims.GrantID) == "" {
+	if scope == contracts.TokenScopeOAuth && strings.TrimSpace(claims.GrantID) == "" {
 		return nil, contracts.ErrUnauthorized
 	}
 

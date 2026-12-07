@@ -27,8 +27,8 @@ func (s *DBStore) CreateRefreshToken(ctx context.Context, token contracts.Refres
 
 	scope := token.Scope
 	if scope == "" {
-		if strings.TrimSpace(token.ClientGrantID) != "" {
-			scope = contracts.TokenScopeClient
+		if strings.TrimSpace(token.OAuthGrantID) != "" {
+			scope = contracts.TokenScopeOAuth
 		} else {
 			scope = contracts.TokenScopeFull
 		}
@@ -36,12 +36,12 @@ func (s *DBStore) CreateRefreshToken(ctx context.Context, token contracts.Refres
 
 	return s.withWriteLock(func() error {
 		err := s.db.WithContext(ctx).Exec(
-			`INSERT INTO refresh_tokens (id, user_id, family_id, client_grant_id, scope, token_hash, expires_at, revoked_at, created_at)
+			`INSERT INTO refresh_tokens (id, user_id, family_id, oauth_grant_id, scope, token_hash, expires_at, revoked_at, created_at)
 			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			token.ID,
 			token.UserID,
 			token.FamilyID,
-			token.ClientGrantID,
+			token.OAuthGrantID,
 			string(scope),
 			token.TokenHash,
 			token.ExpiresAtMs,
@@ -55,7 +55,7 @@ func (s *DBStore) CreateRefreshToken(ctx context.Context, token contracts.Refres
 // GetRefreshTokenByHash 按 SHA-256 哈希查询刷新令牌；不存在时返回 [contracts.ErrNotFound]。
 func (s *DBStore) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (*contracts.RefreshToken, error) {
 	row := s.db.WithContext(ctx).Raw(
-		`SELECT id, user_id, family_id, client_grant_id, scope, token_hash, expires_at, revoked_at, created_at
+		`SELECT id, user_id, family_id, oauth_grant_id, scope, token_hash, expires_at, revoked_at, created_at
 		 FROM refresh_tokens WHERE token_hash = ?`,
 		tokenHash,
 	).Row()
@@ -69,7 +69,7 @@ func (s *DBStore) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 		&token.ID,
 		&token.UserID,
 		&token.FamilyID,
-		&token.ClientGrantID,
+		&token.OAuthGrantID,
 		&scopeStr,
 		&token.TokenHash,
 		&token.ExpiresAtMs,
@@ -133,20 +133,20 @@ func (s *DBStore) RotateRefreshToken(ctx context.Context, oldTokenID string, rev
 
 			nextScope := next.Scope
 			if nextScope == "" {
-				if strings.TrimSpace(next.ClientGrantID) != "" {
-					nextScope = contracts.TokenScopeClient
+				if strings.TrimSpace(next.OAuthGrantID) != "" {
+					nextScope = contracts.TokenScopeOAuth
 				} else {
 					nextScope = contracts.TokenScopeFull
 				}
 			}
 
 			if err := tx.Exec(
-				`INSERT INTO refresh_tokens (id, user_id, family_id, client_grant_id, scope, token_hash, expires_at, revoked_at, created_at)
+				`INSERT INTO refresh_tokens (id, user_id, family_id, oauth_grant_id, scope, token_hash, expires_at, revoked_at, created_at)
 				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				next.ID,
 				next.UserID,
 				next.FamilyID,
-				next.ClientGrantID,
+				next.OAuthGrantID,
 				string(nextScope),
 				next.TokenHash,
 				next.ExpiresAtMs,

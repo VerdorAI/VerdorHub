@@ -254,19 +254,13 @@ message RegenerateRecoveryCodesResponse {
   repeated string recovery_codes = 1;
 }
 
-// RelayTokenService 管理账号名下用于接入 VerdorDaemon 的 vhub_ 中继中心令牌。
+// RelayTokenService 管理账号名下已兑换签发的长期 vhub_ 节点令牌（仅支持列表查询与吊销；
+// 所有长期 vhub_ 令牌统一经由 DaemonPairingService 临时密钥兑换产生，不支持手动创建）。
 service RelayTokenService {
-  // 创建新的 Relay 中心令牌；plaintext_token 明文仅本次响应返回一次。
-  rpc CreateRelayToken(CreateRelayTokenRequest) returns (CreateRelayTokenResponse);
-  // 列出当前账号名下全部 Relay 中心令牌的脱敏元数据。
+  // 列出当前账号名下全部长期节点令牌的脱敏元数据。
   rpc ListRelayTokens(ListRelayTokensRequest) returns (ListRelayTokensResponse);
-  // 吊销指定令牌并立即踢下线所有凭该令牌在线的 Daemon 控制连接。
+  // 吊销指定令牌并立即踢下线所有凭该令牌在线的 Daemon 控制连接与宿主机远程访问。
   rpc RevokeRelayToken(RevokeRelayTokenRequest) returns (RevokeRelayTokenResponse);
-}
-
-message CreateRelayTokenRequest {
-  string label = 1;
-  int64 expires_in_sec = 2;
 }
 
 message RelayTokenInfo {
@@ -277,11 +271,6 @@ message RelayTokenInfo {
   int64 expires_at_ms = 5;
   int64 revoked_at_ms = 6;
   int64 last_used_at_ms = 7;
-}
-
-message CreateRelayTokenResponse {
-  RelayTokenInfo token = 1;
-  string plaintext_token = 2;
 }
 
 message ListRelayTokensRequest {}
@@ -343,23 +332,19 @@ message OpenRelaySessionResponse {
 }
 
 
-// ClientPairingService 管理面向客户端（VerdorDesktop / VerdorCLI）的一次性配对链接与授权会话。
-service ClientPairingService {
-  // 创建短期一次性客户端配对码；前端据此拼接为 https://<hub-host>#<plaintext_code> 供一键复制。
-  rpc CreatePairingLink(CreatePairingLinkRequest) returns (CreatePairingLinkResponse);
-  // 列出当前账号名下全部配对请求（脱敏前缀、消费态与作废态）。
-  rpc ListPairingLinks(ListPairingLinksRequest) returns (ListPairingLinksResponse);
-  // 主动吊销尚未被消费的一次性配对码。
-  rpc RevokePairingLink(RevokePairingLinkRequest) returns (RevokePairingLinkResponse);
-  // 免前置登录接口：客户端粘贴配对链接后提交配对码，原子消费并签发 scope=client 持久化凭据。
-  rpc ExchangePairingKey(ExchangePairingKeyRequest) returns (ExchangePairingKeyResponse);
-  // 列出已通过配对链接接入的客户端授权会话清单。
-  rpc ListClientGrants(ListClientGrantsRequest) returns (ListClientGrantsResponse);
-  // 吊销指定客户端授权，连带作废关联 Refresh Token 并即时阻断接入。
-  rpc RevokeClientGrant(RevokeClientGrantRequest) returns (RevokeClientGrantResponse);
+// DaemonPairingService 管理唯一节点令牌的临时签发与长期兑换（vhubn_ 临时码 → 长期 vhub_ 令牌）。
+service DaemonPairingService {
+  // 创建短期一次性节点临时接入码；前端据此拼接为 https://<hub-host>#<plaintext_code> 供一键复制。
+  rpc CreateDaemonPairingLink(CreateDaemonPairingLinkRequest) returns (CreateDaemonPairingLinkResponse);
+  // 列出当前账号名下全部节点临时配对链接（脱敏前缀、兑换状态与关联长期令牌 ID）。
+  rpc ListDaemonPairingLinks(ListDaemonPairingLinksRequest) returns (ListDaemonPairingLinksResponse);
+  // 主动吊销尚未兑换的节点临时接入码。
+  rpc RevokeDaemonPairingLink(RevokeDaemonPairingLinkRequest) returns (RevokeDaemonPairingLinkResponse);
+  // 免前置登录接口：宿主机 Daemon/Desktop/CLI 粘贴临时链接后原子核销，兑换并返还唯一长期 vhub_ 节点令牌。
+  rpc ExchangeDaemonPairingKey(ExchangeDaemonPairingKeyRequest) returns (ExchangeDaemonPairingKeyResponse);
 }
 
-message PairingLinkInfo {
+message DaemonPairingLinkInfo {
   string link_id = 1;
   string label = 2;
   string code_prefix = 3;
@@ -367,59 +352,91 @@ message PairingLinkInfo {
   int64 expires_at_ms = 5;
   int64 consumed_at_ms = 6;
   int64 revoked_at_ms = 7;
+  string issued_token_id = 8;
 }
 
-message CreatePairingLinkRequest {
+message CreateDaemonPairingLinkRequest {
   string label = 1;
   int64 ttl_sec = 2;
 }
 
-message CreatePairingLinkResponse {
-  PairingLinkInfo link = 1;
+message CreateDaemonPairingLinkResponse {
+  DaemonPairingLinkInfo link = 1;
   string plaintext_code = 2;
 }
 
-message ListPairingLinksRequest {}
+message ListDaemonPairingLinksRequest {}
 
-message ListPairingLinksResponse {
-  repeated PairingLinkInfo links = 1;
+message ListDaemonPairingLinksResponse {
+  repeated DaemonPairingLinkInfo links = 1;
 }
 
-message RevokePairingLinkRequest {
+message RevokeDaemonPairingLinkRequest {
   string link_id = 1;
 }
 
-message RevokePairingLinkResponse {}
+message RevokeDaemonPairingLinkResponse {}
 
-message ClientGrantInfo {
-  string grant_id = 1;
-  string client_name = 2;
-  string platform = 3;
-  int64 created_at_ms = 4;
-  int64 last_used_at_ms = 5;
-  int64 revoked_at_ms = 6;
-}
-
-message ExchangePairingKeyRequest {
+message ExchangeDaemonPairingKeyRequest {
   string pairing_code = 1;
-  string client_name = 2;
-  string platform = 3;
+  string daemon_id = 2;
+  string hostname = 3;
+  string os_arch = 4;
+  string label = 5;
 }
 
-message ExchangePairingKeyResponse {
-  AuthTokens tokens = 1;
-  ClientGrantInfo grant = 2;
+message ExchangeDaemonPairingKeyResponse {
+  string relay_token = 1;
+  RelayTokenInfo token = 2;
   string hub_version = 3;
+  string username = 4;
 }
 
-message ListClientGrantsRequest {}
-
-message ListClientGrantsResponse {
-  repeated ClientGrantInfo grants = 1;
+// OAuthService 管理面向纯控制端（无本地 Daemon 配对的 Desktop、CLI 与未来移动端）的自建 OAuth2（PKCE）授权。
+service OAuthService {
+  // [full] 在 Hub Web 授权确认页签发一次性 OAuth2 授权码，并返回完整回调 redirect_to。
+  rpc CreateOAuthAuthorizationCode(CreateOAuthAuthorizationCodeRequest) returns (CreateOAuthAuthorizationCodeResponse);
+  // [full] 列出当前账号名下全部已授权的 OAuth2 控制端设备会话。
+  rpc ListOAuthGrants(ListOAuthGrantsRequest) returns (ListOAuthGrantsResponse);
+  // [full] 吊销指定控制端的 OAuth2 授权（连带作废关联 Refresh Token 并即时阻断访问）。
+  rpc RevokeOAuthGrant(RevokeOAuthGrantRequest) returns (RevokeOAuthGrantResponse);
 }
 
-message RevokeClientGrantRequest {
+message OAuthGrantInfo {
+  string grant_id = 1;
+  string client_id = 2;
+  string device_name = 3;
+  string platform = 4;
+  string scope = 5;
+  int64 created_at_ms = 6;
+  int64 last_used_at_ms = 7;
+  int64 revoked_at_ms = 8;
+}
+
+message CreateOAuthAuthorizationCodeRequest {
+  string client_id = 1;
+  string redirect_uri = 2;
+  string code_challenge = 3;
+  string code_challenge_method = 4;
+  string state = 5;
+  string scope = 6;
+  string device_name = 7;
+}
+
+message CreateOAuthAuthorizationCodeResponse {
+  string code = 1;
+  string redirect_to = 2;
+  int64 expires_at_ms = 3;
+}
+
+message ListOAuthGrantsRequest {}
+
+message ListOAuthGrantsResponse {
+  repeated OAuthGrantInfo grants = 1;
+}
+
+message RevokeOAuthGrantRequest {
   string grant_id = 1;
 }
 
-message RevokeClientGrantResponse {}
+message RevokeOAuthGrantResponse {}

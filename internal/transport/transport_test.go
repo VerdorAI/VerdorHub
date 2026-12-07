@@ -104,15 +104,26 @@ func TestHealthzAndConnectRPCAuthAndIsolation(t *testing.T) {
 		t.Fatalf("unexpected auth tokens/users for alice and bob")
 	}
 
-	// 5. 用户 B 创建 Relay 令牌并让一个 Daemon 上线。
-	createBReq := connect.NewRequest(&hubv1.CreateRelayTokenRequest{Label: "bob-workstation"})
-	createBReq.Header().Set("Authorization", "Bearer "+tokenB)
-	createdB, err := tokenClient.CreateRelayToken(ctx, createBReq)
+	// 5. 用户 B 通过 DaemonPairingService 临时配对链接兑换长期 vhub_ 令牌并让一个 Daemon 上线。
+	daemonPairClient := hubv1connect.NewDaemonPairingServiceClient(env.httpSrv.Client(), env.httpSrv.URL)
+	linkBReq := connect.NewRequest(&hubv1.CreateDaemonPairingLinkRequest{Label: "bob-workstation"})
+	linkBReq.Header().Set("Authorization", "Bearer "+tokenB)
+	linkBResp, err := daemonPairClient.CreateDaemonPairingLink(ctx, linkBReq)
 	if err != nil {
-		t.Fatalf("bob CreateRelayToken failed: %v", err)
+		t.Fatalf("bob CreateDaemonPairingLink failed: %v", err)
 	}
-	bobTokenID := createdB.Msg.GetToken().GetTokenId()
-	bobPlainToken := createdB.Msg.GetPlaintextToken()
+	exBResp, err := daemonPairClient.ExchangeDaemonPairingKey(ctx, connect.NewRequest(&hubv1.ExchangeDaemonPairingKeyRequest{
+		PairingCode: linkBResp.Msg.GetPlaintextCode(),
+		DaemonId:    "bob-daemon-01",
+		Hostname:    "bob-mac",
+		OsArch:      "darwin/arm64",
+		Label:       "bob-workstation",
+	}))
+	if err != nil {
+		t.Fatalf("bob ExchangeDaemonPairingKey failed: %v", err)
+	}
+	bobTokenID := exBResp.Msg.GetToken().GetTokenId()
+	bobPlainToken := exBResp.Msg.GetRelayToken()
 
 	wsURL := "ws" + strings.TrimPrefix(env.httpSrv.URL, "http") + contracts.RelayDaemonControlWSPath
 	daemonConn, _, err := websocket.Dial(ctx, wsURL, &websocket.DialOptions{
@@ -361,7 +372,8 @@ func newTransportTestEnv(t *testing.T, mutate func(*config.Config)) *transportTe
 		Users:            store,
 		RefreshTokens:    store,
 		MFA:              store,
-		Pairing:          store,
+		DaemonPairing:    store,
+		OAuth:            store,
 		Signer:           signer,
 		TOTPCipher:       totpCipher,
 		Passkey:          passkeyProvider,
@@ -392,15 +404,17 @@ func newTransportTestEnv(t *testing.T, mutate func(*config.Config)) *transportTe
 	dirSvc := directory.NewService(store, controlHub, controlHub, controlHub)
 
 	srv := NewServer(ServerConfig{
-		Config:     cfg,
-		Signer:     signer,
-		Auth:       authSvc,
-		MFA:        authSvc,
-		Tokens:     tokenSvc,
-		Directory:  dirSvc,
-		Pairing:    authSvc,
-		ControlHub: controlHub,
-		Broker:     broker,
+		Config:        cfg,
+		Signer:        signer,
+		Auth:          authSvc,
+		MFA:           authSvc,
+		Tokens:        tokenSvc,
+		Directory:     dirSvc,
+		DaemonPairing: authSvc,
+		OAuth:         authSvc,
+		Users:         store,
+		ControlHub:    controlHub,
+		Broker:        broker,
 	})
 	httpSrv := httptest.NewServer(srv.Handler())
 

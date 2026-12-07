@@ -2,17 +2,12 @@ package token
 
 import (
 	"context"
-	"crypto/rand"
 	"crypto/sha256"
-	"encoding/base64"
 	"encoding/hex"
 	"errors"
 	"fmt"
 	"strings"
 	"time"
-	"unicode/utf8"
-
-	"github.com/google/uuid"
 
 	"github.com/VerdorAI/VerdorHub/internal/contracts"
 )
@@ -21,11 +16,10 @@ import (
 // 导出 Relay 中心令牌服务与配置结构体
 // ==============================
 
-// Relay 中心令牌格式、标签边界与活跃时间节流常量。
+// Relay 中心令牌格式与活跃时间节流常量。
 const (
 	RelayTokenRandomBytes      = 32               // 密码学随机熵字节数（Base64URL Raw 后 43 字符）
 	RelayTokenPrefixDisplayLen = 13               // 脱敏展示前缀长度（"vhub_" + 8 字符）
-	MaxLabelLen                = 64               // 令牌备注名最大字符数
 	DefaultLastUsedThrottle    = 60 * time.Second // last_used_at 持久化写库节流间隔
 )
 
@@ -43,7 +37,7 @@ type ServiceConfig struct {
 	Now              func() time.Time               // 可选时钟函数（默认 time.Now）
 }
 
-// Service 实现 Relay 中心令牌（vhub_*）的签发、查询、核验与吊销联动业务。
+// Service 实现长期节点令牌（vhub_*）的查询、核验与吊销联动业务（签发统一经由 DaemonPairingService 完成）。
 type Service struct {
 	repo             contracts.RelayTokenRepository
 	notifier         contracts.RelayControlNotifier
@@ -68,60 +62,6 @@ func NewService(cfg ServiceConfig) *Service {
 		lastUsedThrottle: throttle,
 		now:              nowFn,
 	}
-}
-
-// CreateRelayToken 为指定账号生成高熵 vhub_* Relay 中心令牌并落盘哈希记录。
-//
-// 明文令牌仅在返回值的 PlaintextToken 字段中出现这一次，数据库仅存 SHA-256 哈希与前 13 字符脱敏前缀。
-func (s *Service) CreateRelayToken(ctx context.Context, userID, label string, expiresInSec int64) (contracts.CreatedRelayToken, error) {
-	trimmedUserID := strings.TrimSpace(userID)
-	if trimmedUserID == "" {
-		return contracts.CreatedRelayToken{}, fmt.Errorf("%w: user_id is required", contracts.ErrInvalidArgument)
-	}
-	trimmedLabel := strings.TrimSpace(label)
-	if trimmedLabel == "" || utf8.RuneCountInString(trimmedLabel) > MaxLabelLen {
-		return contracts.CreatedRelayToken{}, fmt.Errorf(
-			"%w: token label must be non-empty and at most %d characters",
-			contracts.ErrInvalidArgument,
-			MaxLabelLen,
-		)
-	}
-	const maxTokenExpirySec = int64(100 * 365 * 24 * 60 * 60) // 上限 100 年，防止 time.Duration int64 溢出
-	if expiresInSec < 0 || expiresInSec > maxTokenExpirySec {
-		return contracts.CreatedRelayToken{}, fmt.Errorf("%w: expires_in_sec out of allowed range", contracts.ErrInvalidArgument)
-	}
-
-	plaintext, tokenPrefix, tokenHash, err := generateRelayToken()
-	if err != nil {
-		return contracts.CreatedRelayToken{}, err
-	}
-
-	now := s.now().UTC()
-	nowMs := now.UnixMilli()
-	var expiresAtMs int64
-	if expiresInSec > 0 {
-		expiresAtMs = now.Add(time.Duration(expiresInSec) * time.Second).UnixMilli()
-	}
-
-	record := contracts.RelayToken{
-		ID:           uuid.NewString(),
-		UserID:       trimmedUserID,
-		Label:        trimmedLabel,
-		TokenPrefix:  tokenPrefix,
-		TokenHash:    tokenHash,
-		ExpiresAtMs:  expiresAtMs,
-		RevokedAtMs:  0,
-		LastUsedAtMs: 0,
-		CreatedAtMs:  nowMs,
-	}
-	if err := s.repo.CreateRelayToken(ctx, record); err != nil {
-		return contracts.CreatedRelayToken{}, err
-	}
-
-	return contracts.CreatedRelayToken{
-		Token:          record,
-		PlaintextToken: plaintext,
-	}, nil
 }
 
 // ListRelayTokens 按创建时间倒序列出指定账号名下的全部 Relay 中心令牌脱敏元数据。
@@ -209,17 +149,6 @@ func (s *Service) RevokeRelayTokenByID(ctx context.Context, tokenID string) erro
 // ==============================
 // 私有令牌生成与摘要助手
 // ==============================
-
-func generateRelayToken() (plaintext, prefix, hash string, err error) {
-	buf := make([]byte, RelayTokenRandomBytes)
-	if _, err := rand.Read(buf); err != nil {
-		return "", "", "", fmt.Errorf("generate relay token entropy: %w", err)
-	}
-	plaintext = contracts.RelayTokenPrefix + base64.RawURLEncoding.EncodeToString(buf)
-	prefix = plaintext[:RelayTokenPrefixDisplayLen]
-	hash = sha256Hex(plaintext)
-	return plaintext, prefix, hash, nil
-}
 
 func sha256Hex(raw string) string {
 	sum := sha256.Sum256([]byte(raw))

@@ -29,8 +29,10 @@ const (
 	RelayTokenServiceName = "verdor.hub.v1.RelayTokenService"
 	// NodeDirectoryServiceName is the fully-qualified name of the NodeDirectoryService service.
 	NodeDirectoryServiceName = "verdor.hub.v1.NodeDirectoryService"
-	// ClientPairingServiceName is the fully-qualified name of the ClientPairingService service.
-	ClientPairingServiceName = "verdor.hub.v1.ClientPairingService"
+	// DaemonPairingServiceName is the fully-qualified name of the DaemonPairingService service.
+	DaemonPairingServiceName = "verdor.hub.v1.DaemonPairingService"
+	// OAuthServiceName is the fully-qualified name of the OAuthService service.
+	OAuthServiceName = "verdor.hub.v1.OAuthService"
 )
 
 // These constants are the fully-qualified names of the RPCs defined in this package. They're
@@ -89,9 +91,6 @@ const (
 	// MfaServiceRegenerateRecoveryCodesProcedure is the fully-qualified name of the MfaService's
 	// RegenerateRecoveryCodes RPC.
 	MfaServiceRegenerateRecoveryCodesProcedure = "/verdor.hub.v1.MfaService/RegenerateRecoveryCodes"
-	// RelayTokenServiceCreateRelayTokenProcedure is the fully-qualified name of the RelayTokenService's
-	// CreateRelayToken RPC.
-	RelayTokenServiceCreateRelayTokenProcedure = "/verdor.hub.v1.RelayTokenService/CreateRelayToken"
 	// RelayTokenServiceListRelayTokensProcedure is the fully-qualified name of the RelayTokenService's
 	// ListRelayTokens RPC.
 	RelayTokenServiceListRelayTokensProcedure = "/verdor.hub.v1.RelayTokenService/ListRelayTokens"
@@ -107,24 +106,27 @@ const (
 	// NodeDirectoryServiceOpenRelaySessionProcedure is the fully-qualified name of the
 	// NodeDirectoryService's OpenRelaySession RPC.
 	NodeDirectoryServiceOpenRelaySessionProcedure = "/verdor.hub.v1.NodeDirectoryService/OpenRelaySession"
-	// ClientPairingServiceCreatePairingLinkProcedure is the fully-qualified name of the
-	// ClientPairingService's CreatePairingLink RPC.
-	ClientPairingServiceCreatePairingLinkProcedure = "/verdor.hub.v1.ClientPairingService/CreatePairingLink"
-	// ClientPairingServiceListPairingLinksProcedure is the fully-qualified name of the
-	// ClientPairingService's ListPairingLinks RPC.
-	ClientPairingServiceListPairingLinksProcedure = "/verdor.hub.v1.ClientPairingService/ListPairingLinks"
-	// ClientPairingServiceRevokePairingLinkProcedure is the fully-qualified name of the
-	// ClientPairingService's RevokePairingLink RPC.
-	ClientPairingServiceRevokePairingLinkProcedure = "/verdor.hub.v1.ClientPairingService/RevokePairingLink"
-	// ClientPairingServiceExchangePairingKeyProcedure is the fully-qualified name of the
-	// ClientPairingService's ExchangePairingKey RPC.
-	ClientPairingServiceExchangePairingKeyProcedure = "/verdor.hub.v1.ClientPairingService/ExchangePairingKey"
-	// ClientPairingServiceListClientGrantsProcedure is the fully-qualified name of the
-	// ClientPairingService's ListClientGrants RPC.
-	ClientPairingServiceListClientGrantsProcedure = "/verdor.hub.v1.ClientPairingService/ListClientGrants"
-	// ClientPairingServiceRevokeClientGrantProcedure is the fully-qualified name of the
-	// ClientPairingService's RevokeClientGrant RPC.
-	ClientPairingServiceRevokeClientGrantProcedure = "/verdor.hub.v1.ClientPairingService/RevokeClientGrant"
+	// DaemonPairingServiceCreateDaemonPairingLinkProcedure is the fully-qualified name of the
+	// DaemonPairingService's CreateDaemonPairingLink RPC.
+	DaemonPairingServiceCreateDaemonPairingLinkProcedure = "/verdor.hub.v1.DaemonPairingService/CreateDaemonPairingLink"
+	// DaemonPairingServiceListDaemonPairingLinksProcedure is the fully-qualified name of the
+	// DaemonPairingService's ListDaemonPairingLinks RPC.
+	DaemonPairingServiceListDaemonPairingLinksProcedure = "/verdor.hub.v1.DaemonPairingService/ListDaemonPairingLinks"
+	// DaemonPairingServiceRevokeDaemonPairingLinkProcedure is the fully-qualified name of the
+	// DaemonPairingService's RevokeDaemonPairingLink RPC.
+	DaemonPairingServiceRevokeDaemonPairingLinkProcedure = "/verdor.hub.v1.DaemonPairingService/RevokeDaemonPairingLink"
+	// DaemonPairingServiceExchangeDaemonPairingKeyProcedure is the fully-qualified name of the
+	// DaemonPairingService's ExchangeDaemonPairingKey RPC.
+	DaemonPairingServiceExchangeDaemonPairingKeyProcedure = "/verdor.hub.v1.DaemonPairingService/ExchangeDaemonPairingKey"
+	// OAuthServiceCreateOAuthAuthorizationCodeProcedure is the fully-qualified name of the
+	// OAuthService's CreateOAuthAuthorizationCode RPC.
+	OAuthServiceCreateOAuthAuthorizationCodeProcedure = "/verdor.hub.v1.OAuthService/CreateOAuthAuthorizationCode"
+	// OAuthServiceListOAuthGrantsProcedure is the fully-qualified name of the OAuthService's
+	// ListOAuthGrants RPC.
+	OAuthServiceListOAuthGrantsProcedure = "/verdor.hub.v1.OAuthService/ListOAuthGrants"
+	// OAuthServiceRevokeOAuthGrantProcedure is the fully-qualified name of the OAuthService's
+	// RevokeOAuthGrant RPC.
+	OAuthServiceRevokeOAuthGrantProcedure = "/verdor.hub.v1.OAuthService/RevokeOAuthGrant"
 )
 
 // AuthServiceClient is a client for the verdor.hub.v1.AuthService service.
@@ -721,11 +723,9 @@ func (UnimplementedMfaServiceHandler) RegenerateRecoveryCodes(context.Context, *
 
 // RelayTokenServiceClient is a client for the verdor.hub.v1.RelayTokenService service.
 type RelayTokenServiceClient interface {
-	// 创建新的 Relay 中心令牌；plaintext_token 明文仅本次响应返回一次。
-	CreateRelayToken(context.Context, *connect.Request[v1.CreateRelayTokenRequest]) (*connect.Response[v1.CreateRelayTokenResponse], error)
-	// 列出当前账号名下全部 Relay 中心令牌的脱敏元数据。
+	// 列出当前账号名下全部长期节点令牌的脱敏元数据。
 	ListRelayTokens(context.Context, *connect.Request[v1.ListRelayTokensRequest]) (*connect.Response[v1.ListRelayTokensResponse], error)
-	// 吊销指定令牌并立即踢下线所有凭该令牌在线的 Daemon 控制连接。
+	// 吊销指定令牌并立即踢下线所有凭该令牌在线的 Daemon 控制连接与宿主机远程访问。
 	RevokeRelayToken(context.Context, *connect.Request[v1.RevokeRelayTokenRequest]) (*connect.Response[v1.RevokeRelayTokenResponse], error)
 }
 
@@ -740,12 +740,6 @@ func NewRelayTokenServiceClient(httpClient connect.HTTPClient, baseURL string, o
 	baseURL = strings.TrimRight(baseURL, "/")
 	relayTokenServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("RelayTokenService").Methods()
 	return &relayTokenServiceClient{
-		createRelayToken: connect.NewClient[v1.CreateRelayTokenRequest, v1.CreateRelayTokenResponse](
-			httpClient,
-			baseURL+RelayTokenServiceCreateRelayTokenProcedure,
-			connect.WithSchema(relayTokenServiceMethods.ByName("CreateRelayToken")),
-			connect.WithClientOptions(opts...),
-		),
 		listRelayTokens: connect.NewClient[v1.ListRelayTokensRequest, v1.ListRelayTokensResponse](
 			httpClient,
 			baseURL+RelayTokenServiceListRelayTokensProcedure,
@@ -763,14 +757,8 @@ func NewRelayTokenServiceClient(httpClient connect.HTTPClient, baseURL string, o
 
 // relayTokenServiceClient implements RelayTokenServiceClient.
 type relayTokenServiceClient struct {
-	createRelayToken *connect.Client[v1.CreateRelayTokenRequest, v1.CreateRelayTokenResponse]
 	listRelayTokens  *connect.Client[v1.ListRelayTokensRequest, v1.ListRelayTokensResponse]
 	revokeRelayToken *connect.Client[v1.RevokeRelayTokenRequest, v1.RevokeRelayTokenResponse]
-}
-
-// CreateRelayToken calls verdor.hub.v1.RelayTokenService.CreateRelayToken.
-func (c *relayTokenServiceClient) CreateRelayToken(ctx context.Context, req *connect.Request[v1.CreateRelayTokenRequest]) (*connect.Response[v1.CreateRelayTokenResponse], error) {
-	return c.createRelayToken.CallUnary(ctx, req)
 }
 
 // ListRelayTokens calls verdor.hub.v1.RelayTokenService.ListRelayTokens.
@@ -785,11 +773,9 @@ func (c *relayTokenServiceClient) RevokeRelayToken(ctx context.Context, req *con
 
 // RelayTokenServiceHandler is an implementation of the verdor.hub.v1.RelayTokenService service.
 type RelayTokenServiceHandler interface {
-	// 创建新的 Relay 中心令牌；plaintext_token 明文仅本次响应返回一次。
-	CreateRelayToken(context.Context, *connect.Request[v1.CreateRelayTokenRequest]) (*connect.Response[v1.CreateRelayTokenResponse], error)
-	// 列出当前账号名下全部 Relay 中心令牌的脱敏元数据。
+	// 列出当前账号名下全部长期节点令牌的脱敏元数据。
 	ListRelayTokens(context.Context, *connect.Request[v1.ListRelayTokensRequest]) (*connect.Response[v1.ListRelayTokensResponse], error)
-	// 吊销指定令牌并立即踢下线所有凭该令牌在线的 Daemon 控制连接。
+	// 吊销指定令牌并立即踢下线所有凭该令牌在线的 Daemon 控制连接与宿主机远程访问。
 	RevokeRelayToken(context.Context, *connect.Request[v1.RevokeRelayTokenRequest]) (*connect.Response[v1.RevokeRelayTokenResponse], error)
 }
 
@@ -800,12 +786,6 @@ type RelayTokenServiceHandler interface {
 // and JSON codecs. They also support gzip compression.
 func NewRelayTokenServiceHandler(svc RelayTokenServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
 	relayTokenServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("RelayTokenService").Methods()
-	relayTokenServiceCreateRelayTokenHandler := connect.NewUnaryHandler(
-		RelayTokenServiceCreateRelayTokenProcedure,
-		svc.CreateRelayToken,
-		connect.WithSchema(relayTokenServiceMethods.ByName("CreateRelayToken")),
-		connect.WithHandlerOptions(opts...),
-	)
 	relayTokenServiceListRelayTokensHandler := connect.NewUnaryHandler(
 		RelayTokenServiceListRelayTokensProcedure,
 		svc.ListRelayTokens,
@@ -820,8 +800,6 @@ func NewRelayTokenServiceHandler(svc RelayTokenServiceHandler, opts ...connect.H
 	)
 	return "/verdor.hub.v1.RelayTokenService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case RelayTokenServiceCreateRelayTokenProcedure:
-			relayTokenServiceCreateRelayTokenHandler.ServeHTTP(w, r)
 		case RelayTokenServiceListRelayTokensProcedure:
 			relayTokenServiceListRelayTokensHandler.ServeHTTP(w, r)
 		case RelayTokenServiceRevokeRelayTokenProcedure:
@@ -834,10 +812,6 @@ func NewRelayTokenServiceHandler(svc RelayTokenServiceHandler, opts ...connect.H
 
 // UnimplementedRelayTokenServiceHandler returns CodeUnimplemented from all methods.
 type UnimplementedRelayTokenServiceHandler struct{}
-
-func (UnimplementedRelayTokenServiceHandler) CreateRelayToken(context.Context, *connect.Request[v1.CreateRelayTokenRequest]) (*connect.Response[v1.CreateRelayTokenResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.RelayTokenService.CreateRelayToken is not implemented"))
-}
 
 func (UnimplementedRelayTokenServiceHandler) ListRelayTokens(context.Context, *connect.Request[v1.ListRelayTokensRequest]) (*connect.Response[v1.ListRelayTokensResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.RelayTokenService.ListRelayTokens is not implemented"))
@@ -976,215 +950,287 @@ func (UnimplementedNodeDirectoryServiceHandler) OpenRelaySession(context.Context
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.NodeDirectoryService.OpenRelaySession is not implemented"))
 }
 
-// ClientPairingServiceClient is a client for the verdor.hub.v1.ClientPairingService service.
-type ClientPairingServiceClient interface {
-	// 创建短期一次性客户端配对码；前端据此拼接为 https://<hub-host>#<plaintext_code> 供一键复制。
-	CreatePairingLink(context.Context, *connect.Request[v1.CreatePairingLinkRequest]) (*connect.Response[v1.CreatePairingLinkResponse], error)
-	// 列出当前账号名下全部配对请求（脱敏前缀、消费态与作废态）。
-	ListPairingLinks(context.Context, *connect.Request[v1.ListPairingLinksRequest]) (*connect.Response[v1.ListPairingLinksResponse], error)
-	// 主动吊销尚未被消费的一次性配对码。
-	RevokePairingLink(context.Context, *connect.Request[v1.RevokePairingLinkRequest]) (*connect.Response[v1.RevokePairingLinkResponse], error)
-	// 免前置登录接口：客户端粘贴配对链接后提交配对码，原子消费并签发 scope=client 持久化凭据。
-	ExchangePairingKey(context.Context, *connect.Request[v1.ExchangePairingKeyRequest]) (*connect.Response[v1.ExchangePairingKeyResponse], error)
-	// 列出已通过配对链接接入的客户端授权会话清单。
-	ListClientGrants(context.Context, *connect.Request[v1.ListClientGrantsRequest]) (*connect.Response[v1.ListClientGrantsResponse], error)
-	// 吊销指定客户端授权，连带作废关联 Refresh Token 并即时阻断接入。
-	RevokeClientGrant(context.Context, *connect.Request[v1.RevokeClientGrantRequest]) (*connect.Response[v1.RevokeClientGrantResponse], error)
+// DaemonPairingServiceClient is a client for the verdor.hub.v1.DaemonPairingService service.
+type DaemonPairingServiceClient interface {
+	// 创建短期一次性节点临时接入码；前端据此拼接为 https://<hub-host>#<plaintext_code> 供一键复制。
+	CreateDaemonPairingLink(context.Context, *connect.Request[v1.CreateDaemonPairingLinkRequest]) (*connect.Response[v1.CreateDaemonPairingLinkResponse], error)
+	// 列出当前账号名下全部节点临时配对链接（脱敏前缀、兑换状态与关联长期令牌 ID）。
+	ListDaemonPairingLinks(context.Context, *connect.Request[v1.ListDaemonPairingLinksRequest]) (*connect.Response[v1.ListDaemonPairingLinksResponse], error)
+	// 主动吊销尚未兑换的节点临时接入码。
+	RevokeDaemonPairingLink(context.Context, *connect.Request[v1.RevokeDaemonPairingLinkRequest]) (*connect.Response[v1.RevokeDaemonPairingLinkResponse], error)
+	// 免前置登录接口：宿主机 Daemon/Desktop/CLI 粘贴临时链接后原子核销，兑换并返还唯一长期 vhub_ 节点令牌。
+	ExchangeDaemonPairingKey(context.Context, *connect.Request[v1.ExchangeDaemonPairingKeyRequest]) (*connect.Response[v1.ExchangeDaemonPairingKeyResponse], error)
 }
 
-// NewClientPairingServiceClient constructs a client for the verdor.hub.v1.ClientPairingService
+// NewDaemonPairingServiceClient constructs a client for the verdor.hub.v1.DaemonPairingService
 // service. By default, it uses the Connect protocol with the binary Protobuf Codec, asks for
 // gzipped responses, and sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply
 // the connect.WithGRPC() or connect.WithGRPCWeb() options.
 //
 // The URL supplied here should be the base URL for the Connect or gRPC server (for example,
 // http://api.acme.com or https://acme.com/grpc).
-func NewClientPairingServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) ClientPairingServiceClient {
+func NewDaemonPairingServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) DaemonPairingServiceClient {
 	baseURL = strings.TrimRight(baseURL, "/")
-	clientPairingServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("ClientPairingService").Methods()
-	return &clientPairingServiceClient{
-		createPairingLink: connect.NewClient[v1.CreatePairingLinkRequest, v1.CreatePairingLinkResponse](
+	daemonPairingServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("DaemonPairingService").Methods()
+	return &daemonPairingServiceClient{
+		createDaemonPairingLink: connect.NewClient[v1.CreateDaemonPairingLinkRequest, v1.CreateDaemonPairingLinkResponse](
 			httpClient,
-			baseURL+ClientPairingServiceCreatePairingLinkProcedure,
-			connect.WithSchema(clientPairingServiceMethods.ByName("CreatePairingLink")),
+			baseURL+DaemonPairingServiceCreateDaemonPairingLinkProcedure,
+			connect.WithSchema(daemonPairingServiceMethods.ByName("CreateDaemonPairingLink")),
 			connect.WithClientOptions(opts...),
 		),
-		listPairingLinks: connect.NewClient[v1.ListPairingLinksRequest, v1.ListPairingLinksResponse](
+		listDaemonPairingLinks: connect.NewClient[v1.ListDaemonPairingLinksRequest, v1.ListDaemonPairingLinksResponse](
 			httpClient,
-			baseURL+ClientPairingServiceListPairingLinksProcedure,
-			connect.WithSchema(clientPairingServiceMethods.ByName("ListPairingLinks")),
+			baseURL+DaemonPairingServiceListDaemonPairingLinksProcedure,
+			connect.WithSchema(daemonPairingServiceMethods.ByName("ListDaemonPairingLinks")),
 			connect.WithClientOptions(opts...),
 		),
-		revokePairingLink: connect.NewClient[v1.RevokePairingLinkRequest, v1.RevokePairingLinkResponse](
+		revokeDaemonPairingLink: connect.NewClient[v1.RevokeDaemonPairingLinkRequest, v1.RevokeDaemonPairingLinkResponse](
 			httpClient,
-			baseURL+ClientPairingServiceRevokePairingLinkProcedure,
-			connect.WithSchema(clientPairingServiceMethods.ByName("RevokePairingLink")),
+			baseURL+DaemonPairingServiceRevokeDaemonPairingLinkProcedure,
+			connect.WithSchema(daemonPairingServiceMethods.ByName("RevokeDaemonPairingLink")),
 			connect.WithClientOptions(opts...),
 		),
-		exchangePairingKey: connect.NewClient[v1.ExchangePairingKeyRequest, v1.ExchangePairingKeyResponse](
+		exchangeDaemonPairingKey: connect.NewClient[v1.ExchangeDaemonPairingKeyRequest, v1.ExchangeDaemonPairingKeyResponse](
 			httpClient,
-			baseURL+ClientPairingServiceExchangePairingKeyProcedure,
-			connect.WithSchema(clientPairingServiceMethods.ByName("ExchangePairingKey")),
-			connect.WithClientOptions(opts...),
-		),
-		listClientGrants: connect.NewClient[v1.ListClientGrantsRequest, v1.ListClientGrantsResponse](
-			httpClient,
-			baseURL+ClientPairingServiceListClientGrantsProcedure,
-			connect.WithSchema(clientPairingServiceMethods.ByName("ListClientGrants")),
-			connect.WithClientOptions(opts...),
-		),
-		revokeClientGrant: connect.NewClient[v1.RevokeClientGrantRequest, v1.RevokeClientGrantResponse](
-			httpClient,
-			baseURL+ClientPairingServiceRevokeClientGrantProcedure,
-			connect.WithSchema(clientPairingServiceMethods.ByName("RevokeClientGrant")),
+			baseURL+DaemonPairingServiceExchangeDaemonPairingKeyProcedure,
+			connect.WithSchema(daemonPairingServiceMethods.ByName("ExchangeDaemonPairingKey")),
 			connect.WithClientOptions(opts...),
 		),
 	}
 }
 
-// clientPairingServiceClient implements ClientPairingServiceClient.
-type clientPairingServiceClient struct {
-	createPairingLink  *connect.Client[v1.CreatePairingLinkRequest, v1.CreatePairingLinkResponse]
-	listPairingLinks   *connect.Client[v1.ListPairingLinksRequest, v1.ListPairingLinksResponse]
-	revokePairingLink  *connect.Client[v1.RevokePairingLinkRequest, v1.RevokePairingLinkResponse]
-	exchangePairingKey *connect.Client[v1.ExchangePairingKeyRequest, v1.ExchangePairingKeyResponse]
-	listClientGrants   *connect.Client[v1.ListClientGrantsRequest, v1.ListClientGrantsResponse]
-	revokeClientGrant  *connect.Client[v1.RevokeClientGrantRequest, v1.RevokeClientGrantResponse]
+// daemonPairingServiceClient implements DaemonPairingServiceClient.
+type daemonPairingServiceClient struct {
+	createDaemonPairingLink  *connect.Client[v1.CreateDaemonPairingLinkRequest, v1.CreateDaemonPairingLinkResponse]
+	listDaemonPairingLinks   *connect.Client[v1.ListDaemonPairingLinksRequest, v1.ListDaemonPairingLinksResponse]
+	revokeDaemonPairingLink  *connect.Client[v1.RevokeDaemonPairingLinkRequest, v1.RevokeDaemonPairingLinkResponse]
+	exchangeDaemonPairingKey *connect.Client[v1.ExchangeDaemonPairingKeyRequest, v1.ExchangeDaemonPairingKeyResponse]
 }
 
-// CreatePairingLink calls verdor.hub.v1.ClientPairingService.CreatePairingLink.
-func (c *clientPairingServiceClient) CreatePairingLink(ctx context.Context, req *connect.Request[v1.CreatePairingLinkRequest]) (*connect.Response[v1.CreatePairingLinkResponse], error) {
-	return c.createPairingLink.CallUnary(ctx, req)
+// CreateDaemonPairingLink calls verdor.hub.v1.DaemonPairingService.CreateDaemonPairingLink.
+func (c *daemonPairingServiceClient) CreateDaemonPairingLink(ctx context.Context, req *connect.Request[v1.CreateDaemonPairingLinkRequest]) (*connect.Response[v1.CreateDaemonPairingLinkResponse], error) {
+	return c.createDaemonPairingLink.CallUnary(ctx, req)
 }
 
-// ListPairingLinks calls verdor.hub.v1.ClientPairingService.ListPairingLinks.
-func (c *clientPairingServiceClient) ListPairingLinks(ctx context.Context, req *connect.Request[v1.ListPairingLinksRequest]) (*connect.Response[v1.ListPairingLinksResponse], error) {
-	return c.listPairingLinks.CallUnary(ctx, req)
+// ListDaemonPairingLinks calls verdor.hub.v1.DaemonPairingService.ListDaemonPairingLinks.
+func (c *daemonPairingServiceClient) ListDaemonPairingLinks(ctx context.Context, req *connect.Request[v1.ListDaemonPairingLinksRequest]) (*connect.Response[v1.ListDaemonPairingLinksResponse], error) {
+	return c.listDaemonPairingLinks.CallUnary(ctx, req)
 }
 
-// RevokePairingLink calls verdor.hub.v1.ClientPairingService.RevokePairingLink.
-func (c *clientPairingServiceClient) RevokePairingLink(ctx context.Context, req *connect.Request[v1.RevokePairingLinkRequest]) (*connect.Response[v1.RevokePairingLinkResponse], error) {
-	return c.revokePairingLink.CallUnary(ctx, req)
+// RevokeDaemonPairingLink calls verdor.hub.v1.DaemonPairingService.RevokeDaemonPairingLink.
+func (c *daemonPairingServiceClient) RevokeDaemonPairingLink(ctx context.Context, req *connect.Request[v1.RevokeDaemonPairingLinkRequest]) (*connect.Response[v1.RevokeDaemonPairingLinkResponse], error) {
+	return c.revokeDaemonPairingLink.CallUnary(ctx, req)
 }
 
-// ExchangePairingKey calls verdor.hub.v1.ClientPairingService.ExchangePairingKey.
-func (c *clientPairingServiceClient) ExchangePairingKey(ctx context.Context, req *connect.Request[v1.ExchangePairingKeyRequest]) (*connect.Response[v1.ExchangePairingKeyResponse], error) {
-	return c.exchangePairingKey.CallUnary(ctx, req)
+// ExchangeDaemonPairingKey calls verdor.hub.v1.DaemonPairingService.ExchangeDaemonPairingKey.
+func (c *daemonPairingServiceClient) ExchangeDaemonPairingKey(ctx context.Context, req *connect.Request[v1.ExchangeDaemonPairingKeyRequest]) (*connect.Response[v1.ExchangeDaemonPairingKeyResponse], error) {
+	return c.exchangeDaemonPairingKey.CallUnary(ctx, req)
 }
 
-// ListClientGrants calls verdor.hub.v1.ClientPairingService.ListClientGrants.
-func (c *clientPairingServiceClient) ListClientGrants(ctx context.Context, req *connect.Request[v1.ListClientGrantsRequest]) (*connect.Response[v1.ListClientGrantsResponse], error) {
-	return c.listClientGrants.CallUnary(ctx, req)
-}
-
-// RevokeClientGrant calls verdor.hub.v1.ClientPairingService.RevokeClientGrant.
-func (c *clientPairingServiceClient) RevokeClientGrant(ctx context.Context, req *connect.Request[v1.RevokeClientGrantRequest]) (*connect.Response[v1.RevokeClientGrantResponse], error) {
-	return c.revokeClientGrant.CallUnary(ctx, req)
-}
-
-// ClientPairingServiceHandler is an implementation of the verdor.hub.v1.ClientPairingService
+// DaemonPairingServiceHandler is an implementation of the verdor.hub.v1.DaemonPairingService
 // service.
-type ClientPairingServiceHandler interface {
-	// 创建短期一次性客户端配对码；前端据此拼接为 https://<hub-host>#<plaintext_code> 供一键复制。
-	CreatePairingLink(context.Context, *connect.Request[v1.CreatePairingLinkRequest]) (*connect.Response[v1.CreatePairingLinkResponse], error)
-	// 列出当前账号名下全部配对请求（脱敏前缀、消费态与作废态）。
-	ListPairingLinks(context.Context, *connect.Request[v1.ListPairingLinksRequest]) (*connect.Response[v1.ListPairingLinksResponse], error)
-	// 主动吊销尚未被消费的一次性配对码。
-	RevokePairingLink(context.Context, *connect.Request[v1.RevokePairingLinkRequest]) (*connect.Response[v1.RevokePairingLinkResponse], error)
-	// 免前置登录接口：客户端粘贴配对链接后提交配对码，原子消费并签发 scope=client 持久化凭据。
-	ExchangePairingKey(context.Context, *connect.Request[v1.ExchangePairingKeyRequest]) (*connect.Response[v1.ExchangePairingKeyResponse], error)
-	// 列出已通过配对链接接入的客户端授权会话清单。
-	ListClientGrants(context.Context, *connect.Request[v1.ListClientGrantsRequest]) (*connect.Response[v1.ListClientGrantsResponse], error)
-	// 吊销指定客户端授权，连带作废关联 Refresh Token 并即时阻断接入。
-	RevokeClientGrant(context.Context, *connect.Request[v1.RevokeClientGrantRequest]) (*connect.Response[v1.RevokeClientGrantResponse], error)
+type DaemonPairingServiceHandler interface {
+	// 创建短期一次性节点临时接入码；前端据此拼接为 https://<hub-host>#<plaintext_code> 供一键复制。
+	CreateDaemonPairingLink(context.Context, *connect.Request[v1.CreateDaemonPairingLinkRequest]) (*connect.Response[v1.CreateDaemonPairingLinkResponse], error)
+	// 列出当前账号名下全部节点临时配对链接（脱敏前缀、兑换状态与关联长期令牌 ID）。
+	ListDaemonPairingLinks(context.Context, *connect.Request[v1.ListDaemonPairingLinksRequest]) (*connect.Response[v1.ListDaemonPairingLinksResponse], error)
+	// 主动吊销尚未兑换的节点临时接入码。
+	RevokeDaemonPairingLink(context.Context, *connect.Request[v1.RevokeDaemonPairingLinkRequest]) (*connect.Response[v1.RevokeDaemonPairingLinkResponse], error)
+	// 免前置登录接口：宿主机 Daemon/Desktop/CLI 粘贴临时链接后原子核销，兑换并返还唯一长期 vhub_ 节点令牌。
+	ExchangeDaemonPairingKey(context.Context, *connect.Request[v1.ExchangeDaemonPairingKeyRequest]) (*connect.Response[v1.ExchangeDaemonPairingKeyResponse], error)
 }
 
-// NewClientPairingServiceHandler builds an HTTP handler from the service implementation. It returns
+// NewDaemonPairingServiceHandler builds an HTTP handler from the service implementation. It returns
 // the path on which to mount the handler and the handler itself.
 //
 // By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
 // and JSON codecs. They also support gzip compression.
-func NewClientPairingServiceHandler(svc ClientPairingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
-	clientPairingServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("ClientPairingService").Methods()
-	clientPairingServiceCreatePairingLinkHandler := connect.NewUnaryHandler(
-		ClientPairingServiceCreatePairingLinkProcedure,
-		svc.CreatePairingLink,
-		connect.WithSchema(clientPairingServiceMethods.ByName("CreatePairingLink")),
+func NewDaemonPairingServiceHandler(svc DaemonPairingServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	daemonPairingServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("DaemonPairingService").Methods()
+	daemonPairingServiceCreateDaemonPairingLinkHandler := connect.NewUnaryHandler(
+		DaemonPairingServiceCreateDaemonPairingLinkProcedure,
+		svc.CreateDaemonPairingLink,
+		connect.WithSchema(daemonPairingServiceMethods.ByName("CreateDaemonPairingLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	clientPairingServiceListPairingLinksHandler := connect.NewUnaryHandler(
-		ClientPairingServiceListPairingLinksProcedure,
-		svc.ListPairingLinks,
-		connect.WithSchema(clientPairingServiceMethods.ByName("ListPairingLinks")),
+	daemonPairingServiceListDaemonPairingLinksHandler := connect.NewUnaryHandler(
+		DaemonPairingServiceListDaemonPairingLinksProcedure,
+		svc.ListDaemonPairingLinks,
+		connect.WithSchema(daemonPairingServiceMethods.ByName("ListDaemonPairingLinks")),
 		connect.WithHandlerOptions(opts...),
 	)
-	clientPairingServiceRevokePairingLinkHandler := connect.NewUnaryHandler(
-		ClientPairingServiceRevokePairingLinkProcedure,
-		svc.RevokePairingLink,
-		connect.WithSchema(clientPairingServiceMethods.ByName("RevokePairingLink")),
+	daemonPairingServiceRevokeDaemonPairingLinkHandler := connect.NewUnaryHandler(
+		DaemonPairingServiceRevokeDaemonPairingLinkProcedure,
+		svc.RevokeDaemonPairingLink,
+		connect.WithSchema(daemonPairingServiceMethods.ByName("RevokeDaemonPairingLink")),
 		connect.WithHandlerOptions(opts...),
 	)
-	clientPairingServiceExchangePairingKeyHandler := connect.NewUnaryHandler(
-		ClientPairingServiceExchangePairingKeyProcedure,
-		svc.ExchangePairingKey,
-		connect.WithSchema(clientPairingServiceMethods.ByName("ExchangePairingKey")),
+	daemonPairingServiceExchangeDaemonPairingKeyHandler := connect.NewUnaryHandler(
+		DaemonPairingServiceExchangeDaemonPairingKeyProcedure,
+		svc.ExchangeDaemonPairingKey,
+		connect.WithSchema(daemonPairingServiceMethods.ByName("ExchangeDaemonPairingKey")),
 		connect.WithHandlerOptions(opts...),
 	)
-	clientPairingServiceListClientGrantsHandler := connect.NewUnaryHandler(
-		ClientPairingServiceListClientGrantsProcedure,
-		svc.ListClientGrants,
-		connect.WithSchema(clientPairingServiceMethods.ByName("ListClientGrants")),
-		connect.WithHandlerOptions(opts...),
-	)
-	clientPairingServiceRevokeClientGrantHandler := connect.NewUnaryHandler(
-		ClientPairingServiceRevokeClientGrantProcedure,
-		svc.RevokeClientGrant,
-		connect.WithSchema(clientPairingServiceMethods.ByName("RevokeClientGrant")),
-		connect.WithHandlerOptions(opts...),
-	)
-	return "/verdor.hub.v1.ClientPairingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	return "/verdor.hub.v1.DaemonPairingService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		switch r.URL.Path {
-		case ClientPairingServiceCreatePairingLinkProcedure:
-			clientPairingServiceCreatePairingLinkHandler.ServeHTTP(w, r)
-		case ClientPairingServiceListPairingLinksProcedure:
-			clientPairingServiceListPairingLinksHandler.ServeHTTP(w, r)
-		case ClientPairingServiceRevokePairingLinkProcedure:
-			clientPairingServiceRevokePairingLinkHandler.ServeHTTP(w, r)
-		case ClientPairingServiceExchangePairingKeyProcedure:
-			clientPairingServiceExchangePairingKeyHandler.ServeHTTP(w, r)
-		case ClientPairingServiceListClientGrantsProcedure:
-			clientPairingServiceListClientGrantsHandler.ServeHTTP(w, r)
-		case ClientPairingServiceRevokeClientGrantProcedure:
-			clientPairingServiceRevokeClientGrantHandler.ServeHTTP(w, r)
+		case DaemonPairingServiceCreateDaemonPairingLinkProcedure:
+			daemonPairingServiceCreateDaemonPairingLinkHandler.ServeHTTP(w, r)
+		case DaemonPairingServiceListDaemonPairingLinksProcedure:
+			daemonPairingServiceListDaemonPairingLinksHandler.ServeHTTP(w, r)
+		case DaemonPairingServiceRevokeDaemonPairingLinkProcedure:
+			daemonPairingServiceRevokeDaemonPairingLinkHandler.ServeHTTP(w, r)
+		case DaemonPairingServiceExchangeDaemonPairingKeyProcedure:
+			daemonPairingServiceExchangeDaemonPairingKeyHandler.ServeHTTP(w, r)
 		default:
 			http.NotFound(w, r)
 		}
 	})
 }
 
-// UnimplementedClientPairingServiceHandler returns CodeUnimplemented from all methods.
-type UnimplementedClientPairingServiceHandler struct{}
+// UnimplementedDaemonPairingServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedDaemonPairingServiceHandler struct{}
 
-func (UnimplementedClientPairingServiceHandler) CreatePairingLink(context.Context, *connect.Request[v1.CreatePairingLinkRequest]) (*connect.Response[v1.CreatePairingLinkResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.ClientPairingService.CreatePairingLink is not implemented"))
+func (UnimplementedDaemonPairingServiceHandler) CreateDaemonPairingLink(context.Context, *connect.Request[v1.CreateDaemonPairingLinkRequest]) (*connect.Response[v1.CreateDaemonPairingLinkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.DaemonPairingService.CreateDaemonPairingLink is not implemented"))
 }
 
-func (UnimplementedClientPairingServiceHandler) ListPairingLinks(context.Context, *connect.Request[v1.ListPairingLinksRequest]) (*connect.Response[v1.ListPairingLinksResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.ClientPairingService.ListPairingLinks is not implemented"))
+func (UnimplementedDaemonPairingServiceHandler) ListDaemonPairingLinks(context.Context, *connect.Request[v1.ListDaemonPairingLinksRequest]) (*connect.Response[v1.ListDaemonPairingLinksResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.DaemonPairingService.ListDaemonPairingLinks is not implemented"))
 }
 
-func (UnimplementedClientPairingServiceHandler) RevokePairingLink(context.Context, *connect.Request[v1.RevokePairingLinkRequest]) (*connect.Response[v1.RevokePairingLinkResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.ClientPairingService.RevokePairingLink is not implemented"))
+func (UnimplementedDaemonPairingServiceHandler) RevokeDaemonPairingLink(context.Context, *connect.Request[v1.RevokeDaemonPairingLinkRequest]) (*connect.Response[v1.RevokeDaemonPairingLinkResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.DaemonPairingService.RevokeDaemonPairingLink is not implemented"))
 }
 
-func (UnimplementedClientPairingServiceHandler) ExchangePairingKey(context.Context, *connect.Request[v1.ExchangePairingKeyRequest]) (*connect.Response[v1.ExchangePairingKeyResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.ClientPairingService.ExchangePairingKey is not implemented"))
+func (UnimplementedDaemonPairingServiceHandler) ExchangeDaemonPairingKey(context.Context, *connect.Request[v1.ExchangeDaemonPairingKeyRequest]) (*connect.Response[v1.ExchangeDaemonPairingKeyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.DaemonPairingService.ExchangeDaemonPairingKey is not implemented"))
 }
 
-func (UnimplementedClientPairingServiceHandler) ListClientGrants(context.Context, *connect.Request[v1.ListClientGrantsRequest]) (*connect.Response[v1.ListClientGrantsResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.ClientPairingService.ListClientGrants is not implemented"))
+// OAuthServiceClient is a client for the verdor.hub.v1.OAuthService service.
+type OAuthServiceClient interface {
+	// [full] 在 Hub Web 授权确认页签发一次性 OAuth2 授权码，并返回完整回调 redirect_to。
+	CreateOAuthAuthorizationCode(context.Context, *connect.Request[v1.CreateOAuthAuthorizationCodeRequest]) (*connect.Response[v1.CreateOAuthAuthorizationCodeResponse], error)
+	// [full] 列出当前账号名下全部已授权的 OAuth2 控制端设备会话。
+	ListOAuthGrants(context.Context, *connect.Request[v1.ListOAuthGrantsRequest]) (*connect.Response[v1.ListOAuthGrantsResponse], error)
+	// [full] 吊销指定控制端的 OAuth2 授权（连带作废关联 Refresh Token 并即时阻断访问）。
+	RevokeOAuthGrant(context.Context, *connect.Request[v1.RevokeOAuthGrantRequest]) (*connect.Response[v1.RevokeOAuthGrantResponse], error)
 }
 
-func (UnimplementedClientPairingServiceHandler) RevokeClientGrant(context.Context, *connect.Request[v1.RevokeClientGrantRequest]) (*connect.Response[v1.RevokeClientGrantResponse], error) {
-	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.ClientPairingService.RevokeClientGrant is not implemented"))
+// NewOAuthServiceClient constructs a client for the verdor.hub.v1.OAuthService service. By default,
+// it uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and
+// sends uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC()
+// or connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewOAuthServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) OAuthServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	oAuthServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("OAuthService").Methods()
+	return &oAuthServiceClient{
+		createOAuthAuthorizationCode: connect.NewClient[v1.CreateOAuthAuthorizationCodeRequest, v1.CreateOAuthAuthorizationCodeResponse](
+			httpClient,
+			baseURL+OAuthServiceCreateOAuthAuthorizationCodeProcedure,
+			connect.WithSchema(oAuthServiceMethods.ByName("CreateOAuthAuthorizationCode")),
+			connect.WithClientOptions(opts...),
+		),
+		listOAuthGrants: connect.NewClient[v1.ListOAuthGrantsRequest, v1.ListOAuthGrantsResponse](
+			httpClient,
+			baseURL+OAuthServiceListOAuthGrantsProcedure,
+			connect.WithSchema(oAuthServiceMethods.ByName("ListOAuthGrants")),
+			connect.WithClientOptions(opts...),
+		),
+		revokeOAuthGrant: connect.NewClient[v1.RevokeOAuthGrantRequest, v1.RevokeOAuthGrantResponse](
+			httpClient,
+			baseURL+OAuthServiceRevokeOAuthGrantProcedure,
+			connect.WithSchema(oAuthServiceMethods.ByName("RevokeOAuthGrant")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// oAuthServiceClient implements OAuthServiceClient.
+type oAuthServiceClient struct {
+	createOAuthAuthorizationCode *connect.Client[v1.CreateOAuthAuthorizationCodeRequest, v1.CreateOAuthAuthorizationCodeResponse]
+	listOAuthGrants              *connect.Client[v1.ListOAuthGrantsRequest, v1.ListOAuthGrantsResponse]
+	revokeOAuthGrant             *connect.Client[v1.RevokeOAuthGrantRequest, v1.RevokeOAuthGrantResponse]
+}
+
+// CreateOAuthAuthorizationCode calls verdor.hub.v1.OAuthService.CreateOAuthAuthorizationCode.
+func (c *oAuthServiceClient) CreateOAuthAuthorizationCode(ctx context.Context, req *connect.Request[v1.CreateOAuthAuthorizationCodeRequest]) (*connect.Response[v1.CreateOAuthAuthorizationCodeResponse], error) {
+	return c.createOAuthAuthorizationCode.CallUnary(ctx, req)
+}
+
+// ListOAuthGrants calls verdor.hub.v1.OAuthService.ListOAuthGrants.
+func (c *oAuthServiceClient) ListOAuthGrants(ctx context.Context, req *connect.Request[v1.ListOAuthGrantsRequest]) (*connect.Response[v1.ListOAuthGrantsResponse], error) {
+	return c.listOAuthGrants.CallUnary(ctx, req)
+}
+
+// RevokeOAuthGrant calls verdor.hub.v1.OAuthService.RevokeOAuthGrant.
+func (c *oAuthServiceClient) RevokeOAuthGrant(ctx context.Context, req *connect.Request[v1.RevokeOAuthGrantRequest]) (*connect.Response[v1.RevokeOAuthGrantResponse], error) {
+	return c.revokeOAuthGrant.CallUnary(ctx, req)
+}
+
+// OAuthServiceHandler is an implementation of the verdor.hub.v1.OAuthService service.
+type OAuthServiceHandler interface {
+	// [full] 在 Hub Web 授权确认页签发一次性 OAuth2 授权码，并返回完整回调 redirect_to。
+	CreateOAuthAuthorizationCode(context.Context, *connect.Request[v1.CreateOAuthAuthorizationCodeRequest]) (*connect.Response[v1.CreateOAuthAuthorizationCodeResponse], error)
+	// [full] 列出当前账号名下全部已授权的 OAuth2 控制端设备会话。
+	ListOAuthGrants(context.Context, *connect.Request[v1.ListOAuthGrantsRequest]) (*connect.Response[v1.ListOAuthGrantsResponse], error)
+	// [full] 吊销指定控制端的 OAuth2 授权（连带作废关联 Refresh Token 并即时阻断访问）。
+	RevokeOAuthGrant(context.Context, *connect.Request[v1.RevokeOAuthGrantRequest]) (*connect.Response[v1.RevokeOAuthGrantResponse], error)
+}
+
+// NewOAuthServiceHandler builds an HTTP handler from the service implementation. It returns the
+// path on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewOAuthServiceHandler(svc OAuthServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	oAuthServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("OAuthService").Methods()
+	oAuthServiceCreateOAuthAuthorizationCodeHandler := connect.NewUnaryHandler(
+		OAuthServiceCreateOAuthAuthorizationCodeProcedure,
+		svc.CreateOAuthAuthorizationCode,
+		connect.WithSchema(oAuthServiceMethods.ByName("CreateOAuthAuthorizationCode")),
+		connect.WithHandlerOptions(opts...),
+	)
+	oAuthServiceListOAuthGrantsHandler := connect.NewUnaryHandler(
+		OAuthServiceListOAuthGrantsProcedure,
+		svc.ListOAuthGrants,
+		connect.WithSchema(oAuthServiceMethods.ByName("ListOAuthGrants")),
+		connect.WithHandlerOptions(opts...),
+	)
+	oAuthServiceRevokeOAuthGrantHandler := connect.NewUnaryHandler(
+		OAuthServiceRevokeOAuthGrantProcedure,
+		svc.RevokeOAuthGrant,
+		connect.WithSchema(oAuthServiceMethods.ByName("RevokeOAuthGrant")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/verdor.hub.v1.OAuthService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case OAuthServiceCreateOAuthAuthorizationCodeProcedure:
+			oAuthServiceCreateOAuthAuthorizationCodeHandler.ServeHTTP(w, r)
+		case OAuthServiceListOAuthGrantsProcedure:
+			oAuthServiceListOAuthGrantsHandler.ServeHTTP(w, r)
+		case OAuthServiceRevokeOAuthGrantProcedure:
+			oAuthServiceRevokeOAuthGrantHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedOAuthServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedOAuthServiceHandler struct{}
+
+func (UnimplementedOAuthServiceHandler) CreateOAuthAuthorizationCode(context.Context, *connect.Request[v1.CreateOAuthAuthorizationCodeRequest]) (*connect.Response[v1.CreateOAuthAuthorizationCodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.OAuthService.CreateOAuthAuthorizationCode is not implemented"))
+}
+
+func (UnimplementedOAuthServiceHandler) ListOAuthGrants(context.Context, *connect.Request[v1.ListOAuthGrantsRequest]) (*connect.Response[v1.ListOAuthGrantsResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.OAuthService.ListOAuthGrants is not implemented"))
+}
+
+func (UnimplementedOAuthServiceHandler) RevokeOAuthGrant(context.Context, *connect.Request[v1.RevokeOAuthGrantRequest]) (*connect.Response[v1.RevokeOAuthGrantResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.OAuthService.RevokeOAuthGrant is not implemented"))
 }

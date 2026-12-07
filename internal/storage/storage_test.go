@@ -13,6 +13,10 @@ import (
 	"testing"
 	"time"
 
+	bamboosqlite "github.com/bamboo-services/bamboo-base-go/plugins/database/adapter/sqlite/v2"
+	"gorm.io/gorm"
+	"gorm.io/gorm/logger"
+
 	"github.com/VerdorAI/VerdorHub/internal/config"
 	"github.com/VerdorAI/VerdorHub/internal/contracts"
 )
@@ -386,6 +390,9 @@ func TestMigrationSQLPostgresAndOptionalIntegration(t *testing.T) {
 		"CREATE TABLE IF NOT EXISTS user_totp_factors",
 		"CREATE TABLE IF NOT EXISTS user_passkeys",
 		"CREATE TABLE IF NOT EXISTS user_recovery_codes",
+		"CREATE TABLE IF NOT EXISTS daemon_pairing_codes",
+		"CREATE TABLE IF NOT EXISTS oauth_grants",
+		"CREATE TABLE IF NOT EXISTS oauth_auth_codes",
 	} {
 		if !strings.Contains(joinedPG, mustContain) {
 			t.Fatalf("postgres migration DDL missing %q", mustContain)
@@ -602,5 +609,141 @@ func TestMFARepositoryOperationsAndReplayGuards(t *testing.T) {
 	}
 	if cnt, err := store.CountUnusedRecoveryCodes(ctx, "u-mfa-repo"); err != nil || cnt != 0 {
 		t.Fatalf("expected 0 recovery codes after ResetUserMFA, got %d err=%v", cnt, err)
+	}
+}
+
+// ==============================
+// v3 -> v4 实机迁移兼容性测试（单节点令牌 + OAuth2）
+// ==============================
+
+func TestSQLiteV3ToV4UpgradePreservesDataAndRevokesLegacyClient(t *testing.T) {
+	dbDir := filepath.Join(t.TempDir(), "v3-upgrade")
+	if err := os.MkdirAll(dbDir, config.DirPerm); err != nil {
+		t.Fatalf("MkdirAll failed: %v", err)
+	}
+	dbPath := filepath.Join(dbDir, "hub.sqlite3")
+
+	// 1. 先手工构建并填充一套严格停留在 v3 的历史 SQLite 数据库（模拟 verdor-hub v0.2.1-rc.4 线上存量数据）。
+	dialector, appErr := bamboosqlite.New(dbPath).Open()
+	if appErr != nil {
+		t.Fatalf("bamboosqlite.Open failed: %v", appErr)
+	}
+	gormDB, err := gorm.Open(dialector, &gorm.Config{
+		Logger: logger.Default.LogMode(logger.Silent),
+	})
+	if err != nil {
+		t.Fatalf("gorm.Open failed: %v", err)
+	}
+	sqlDB, err := gormDB.DB()
+	if err != nil {
+		t.Fatalf("gormDB.DB failed: %v", err)
+	}
+
+	if err := gormDB.Exec(createSchemaMigrationsSQL).Error; err != nil {
+		t.Fatalf("create schema_migrations failed: %v", err)
+	}
+	for _, step := range migrations[:3] {
+		stmts, sErr := step.build(DriverSQLite)
+		if sErr != nil {
+			t.Fatalf("build v%d failed: %v", step.version, sErr)
+		}
+		for _, stmt := range stmts {
+			if err := gormDB.Exec(stmt).Error; err != nil {
+				t.Fatalf("exec v%d stmt failed: %v\nSQL: %s", step.version, err, stmt)
+			}
+		}
+		if err := gormDB.Exec("INSERT INTO schema_migrations (version, applied_at) VALUES (?, ?)", step.version, 1000).Error; err != nil {
+			t.Fatalf("record v%d migration failed: %v", step.version, err)
+		}
+	}
+
+	nowMs := time.Now().UTC().UnixMilli()
+	seedStmts := []string{
+		`INSERT INTO users (id, username, password_hash, role, disabled, created_at, updated_at) VALUES ('u-v3', 'owner', 'hash', 'owner', 0, 1000, 1000)`,
+		`INSERT INTO relay_tokens (id, user_id, label, token_prefix, token_hash, expires_at, revoked_at, last_used_at, created_at) VALUES ('rt-keep', 'u-v3', 'mac-studio', 'vhub_keep1234', 'hash-rt-keep', 0, 0, 0, 1000)`,
+		`INSERT INTO client_grants (id, user_id, client_name, platform, token_scope, last_used_at, revoked_at, created_at) VALUES ('cg-old', 'u-v3', 'old-desktop', 'darwin', 'client', 0, 0, 1000)`,
+		`INSERT INTO client_pairing_codes (id, user_id, label, code_prefix, code_hash, expires_at, consumed_at, revoked_at, created_at) VALUES ('cp-old', 'u-v3', 'old-link', 'vhubp_12345678', 'hash-cp-old', 9999999999999, 0, 0, 1000)`,
+		`INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, revoked_at, created_at, client_grant_id, scope) VALUES ('ref-client', 'u-v3', 'fam-c', 'hash-ref-client', 9999999999999, 0, 1000, 'cg-old', 'client')`,
+		`INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, revoked_at, created_at, client_grant_id, scope) VALUES ('ref-full', 'u-v3', 'fam-f', 'hash-ref-full', 9999999999999, 0, 1000, '', 'full')`,
+	}
+	for _, stmt := range seedStmts {
+		if err := gormDB.Exec(stmt).Error; err != nil {
+			t.Fatalf("seed v3 row failed: %v\nSQL: %s", err, stmt)
+		}
+	}
+	_ = sqlDB.Close()
+
+	// 2. 通过 storage.Open 触发 v3 -> v4 自动演进迁移。
+	store, err := Open(config.StorageConfig{
+		Driver:     DriverSQLite,
+		SQLitePath: dbPath,
+	})
+	if err != nil {
+		t.Fatalf("Open(v3 -> v4) failed: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	var legacyTables int
+	if err := store.db.WithContext(ctx).Raw(
+		`SELECT COUNT(1) FROM sqlite_master WHERE type='table' AND name IN ('client_pairing_codes', 'client_grants')`,
+	).Row().Scan(&legacyTables); err != nil {
+		t.Fatalf("query sqlite_master failed: %v", err)
+	}
+	if legacyTables != 0 {
+		t.Fatalf("expected legacy client tables dropped, remaining count=%d", legacyTables)
+	}
+
+	var maxVersion int
+	if err := store.db.WithContext(ctx).Raw(`SELECT COALESCE(MAX(version), 0) FROM schema_migrations`).Row().Scan(&maxVersion); err != nil {
+		t.Fatalf("query max schema version failed: %v", err)
+	}
+	if maxVersion != 4 {
+		t.Fatalf("expected schema version 4, got %d", maxVersion)
+	}
+
+	// 旧 scope=client 刷新令牌应被全部作废，而既有 full 刷新令牌与 relay_tokens 完好保留。
+	clientRT, err := store.GetRefreshTokenByHash(ctx, "hash-ref-client")
+	if err != nil {
+		t.Fatalf("GetRefreshTokenByHash(client) failed: %v", err)
+	}
+	if clientRT.RevokedAtMs == 0 {
+		t.Fatalf("expected legacy client refresh token revoked after v4 migration, got %+v", clientRT)
+	}
+	fullRT, err := store.GetRefreshTokenByHash(ctx, "hash-ref-full")
+	if err != nil || fullRT.RevokedAtMs != 0 {
+		t.Fatalf("expected existing full refresh token preserved, got %+v err=%v", fullRT, err)
+	}
+	relayTokens, err := store.ListRelayTokensByUser(ctx, "u-v3")
+	if err != nil || len(relayTokens) != 1 || relayTokens[0].ID != "rt-keep" {
+		t.Fatalf("expected existing relay token preserved after v4 upgrade, got %+v err=%v", relayTokens, err)
+	}
+
+	// 3. 验证升级后新仓储接口（DaemonPairing / OAuth2）均可在迁移库上正常写入与消费。
+	if err := store.CreateDaemonPairingCode(ctx, contracts.DaemonPairingCode{
+		ID:          "dp-v4",
+		UserID:      "u-v3",
+		Label:       "studio",
+		CodePrefix:  "vhubn_12345678",
+		CodeHash:    "hash-dp-v4",
+		ExpiresAtMs: nowMs + 60000,
+		CreatedAtMs: nowMs,
+	}); err != nil {
+		t.Fatalf("CreateDaemonPairingCode after v4 upgrade failed: %v", err)
+	}
+	if err := store.CreateOAuthAuthCode(ctx, contracts.OAuthAuthCode{
+		ID:                  "oa-v4",
+		UserID:              "u-v3",
+		ClientID:            "verdor-desktop",
+		RedirectURI:         "http://127.0.0.1:43210/oauth/callback",
+		CodeHash:            "hash-oa-v4",
+		CodeChallenge:       "challenge",
+		CodeChallengeMethod: "S256",
+		Scope:               "relay",
+		DeviceName:          "Dev",
+		ExpiresAtMs:         nowMs + 60000,
+		CreatedAtMs:         nowMs,
+	}); err != nil {
+		t.Fatalf("CreateOAuthAuthCode after v4 upgrade failed: %v", err)
 	}
 }

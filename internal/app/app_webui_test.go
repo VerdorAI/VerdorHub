@@ -61,9 +61,12 @@ func TestRuntimeServesEmbeddedWebUIAndIsolatesAPI(t *testing.T) {
 		t.Fatalf("GET missing asset expected 404, got %d", badRec.Code)
 	}
 
-	// 4. ClientPairingService 与 Auth/Mfa/Directory 服务均可访问。
-	if rt.ClientPairingService() == nil {
-		t.Fatal("expected ClientPairingService non-nil")
+	// 4. DaemonPairingService / OAuthService 与 Auth/Mfa/Directory 服务均可访问。
+	if rt.DaemonPairingService() == nil {
+		t.Fatal("expected DaemonPairingService non-nil")
+	}
+	if rt.OAuthService() == nil {
+		t.Fatal("expected OAuthService non-nil")
 	}
 	if _, err := rt.AuthService().GetServerPolicy(context.Background()); err != nil {
 		t.Fatalf("GetServerPolicy via service failed: %v", err)

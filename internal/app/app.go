@@ -98,7 +98,8 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 		Users:            store,
 		RefreshTokens:    store,
 		MFA:              store,
-		Pairing:          store,
+		DaemonPairing:    store,
+		OAuth:            store,
 		Signer:           signer,
 		TOTPCipher:       totpCipher,
 		Passkey:          passkeyProvider,
@@ -156,17 +157,19 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 	}
 
 	rt.server = transport.NewServer(transport.ServerConfig{
-		Config:     cfg,
-		Signer:     signer,
-		Auth:       authSvc,
-		MFA:        authSvc,
-		Tokens:     tokenSvc,
-		Directory:  dirSvc,
-		Pairing:    authSvc,
-		ControlHub: controlHub,
-		Broker:     broker,
-		WebUI:      webui.Handler(),
-		Logger:     opts.Logger,
+		Config:        cfg,
+		Signer:        signer,
+		Auth:          authSvc,
+		MFA:           authSvc,
+		Tokens:        tokenSvc,
+		Directory:     dirSvc,
+		DaemonPairing: authSvc,
+		OAuth:         authSvc,
+		Users:         store,
+		ControlHub:    controlHub,
+		Broker:        broker,
+		WebUI:         webui.Handler(),
+		Logger:        opts.Logger,
 		OnListen: func(addr net.Addr) {
 			rt.mu.Lock()
 			rt.listenAddr = addr.String()
@@ -215,8 +218,11 @@ func (r *Runtime) RelayTokenService() contracts.RelayTokenService { return r.tok
 // NodeDirectoryService 返回内部节点目录服务实例。
 func (r *Runtime) NodeDirectoryService() contracts.NodeDirectoryService { return r.dirSvc }
 
-// ClientPairingService 返回内部客户端配对链接与授权管理服务实例。
-func (r *Runtime) ClientPairingService() contracts.ClientPairingService { return r.authSvc }
+// DaemonPairingService 返回内部节点临时配对链接与长期 vhub_ 兑换服务实例。
+func (r *Runtime) DaemonPairingService() contracts.DaemonPairingService { return r.authSvc }
+
+// OAuthService 返回内部 OAuth2 + PKCE 授权中心业务服务实例。
+func (r *Runtime) OAuthService() contracts.OAuthService { return r.authSvc }
 
 // Broker 返回内部一次性中继票据与盲转发代理实例（便于观测并发计数）。
 func (r *Runtime) Broker() *relay.TicketBroker { return r.broker }

@@ -1,7 +1,9 @@
 package contracts
 
 import (
+	"crypto/rand"
 	"crypto/sha256"
+	"encoding/base64"
 	"encoding/hex"
 	"fmt"
 	"strings"
@@ -15,10 +17,12 @@ import (
 const (
 	// RelayTokenPrefix 锁定 Relay 中心令牌明文前缀（符合 spec/0004 品牌标识规范）。
 	RelayTokenPrefix = "vhub_"
-	// PairingCodePrefix 锁定客户端一次性配对码明文前缀。
-	PairingCodePrefix = "vhubp_"
+	// DaemonPairingCodePrefix 锁定守护端一次性临时配对码明文前缀（兑换后产出长期 vhub_）。
+	DaemonPairingCodePrefix = "vhubn_"
 	// RefreshTokenPrefix 锁定用户 Refresh Token 明文前缀。
 	RefreshTokenPrefix = "vhr_"
+	// OAuthAuthCodePrefix 锁定自建 OAuth2 PKCE 授权码前缀。
+	OAuthAuthCodePrefix = "vhuba_"
 	// Curve25519PubKeyLen 锁定 Noise NK 使用的 Curve25519 公钥精确字节长度。
 	Curve25519PubKeyLen = 32
 	// RelayClientWSPath 锁定客户端盲转发 WebSocket 固定路径。
@@ -62,8 +66,8 @@ type TokenScope string
 const (
 	// TokenScopeFull 表示已完成全部认证（含必要 MFA）的正式管理与业务会话令牌。
 	TokenScopeFull TokenScope = "full"
-	// TokenScopeClient 表示通过一次性配对链接兑换的受限客户端接入令牌（仅允许节点目录与中继建连）。
-	TokenScopeClient TokenScope = "client"
+	// TokenScopeOAuth 表示纯控制端（无本地 Daemon / 手机端）经 OAuth2 PKCE 授权的受限会话令牌。
+	TokenScopeOAuth TokenScope = "oauth"
 	// TokenScopeMfaVerify 表示仅通过密码验证、待完成二次验证的受限临时票据。
 	TokenScopeMfaVerify TokenScope = "mfa_verify"
 	// TokenScopeMfaEnroll 表示强制 MFA 模式下尚未绑定因子、仅允许完成首次绑定的受限临时票据。
@@ -72,7 +76,7 @@ const (
 
 // Valid 校验 JWT 作用域是否为受支持的枚举值。
 func (s TokenScope) Valid() bool {
-	return s == TokenScopeFull || s == TokenScopeClient || s == TokenScopeMfaVerify || s == TokenScopeMfaEnroll
+	return s == TokenScopeFull || s == TokenScopeOAuth || s == TokenScopeMfaVerify || s == TokenScopeMfaEnroll
 }
 
 // MfaPolicy 描述 Hub 实例的二次验证强制策略。
@@ -132,15 +136,15 @@ type User struct {
 
 // RefreshToken 对应数据库 refresh_tokens 表中的可轮换刷新令牌记录。
 type RefreshToken struct {
-	ID            string     // 刷新令牌记录 UUID
-	UserID        string     // 所属账号 ID
-	FamilyID      string     // 同一次登录派生出的轮换族 ID（重放检测整族吊销）
-	ClientGrantID string     // 若归属客户端配对会话则为对应 grant ID；管理员登录为空
-	Scope         TokenScope // 刷新签发的作用域（full / client）
-	TokenHash     string     // 明文 Refresh Token 的 SHA-256 十六进制哈希
-	ExpiresAtMs   int64      // 绝对过期时间（Unix 毫秒）
-	RevokedAtMs   int64      // 吊销时间（Unix 毫秒，0 表示未吊销）
-	CreatedAtMs   int64      // 创建时间（Unix 毫秒）
+	ID           string     // 刷新令牌记录 UUID
+	UserID       string     // 所属账号 ID
+	FamilyID     string     // 同一次登录派生出的轮换族 ID（重放检测整族吊销）
+	OAuthGrantID string     // 若归属纯控制端 OAuth2 授权则为对应 oauth_grant ID；网页 full 登录为空
+	Scope        TokenScope // 刷新签发的作用域（full / oauth）
+	TokenHash    string     // 明文 Refresh Token 的 SHA-256 十六进制哈希
+	ExpiresAtMs  int64      // 绝对过期时间（Unix 毫秒）
+	RevokedAtMs  int64      // 吊销时间（Unix 毫秒，0 表示未吊销）
+	CreatedAtMs  int64      // 创建时间（Unix 毫秒）
 }
 
 // RelayToken 对应数据库 relay_tokens 表中的 Relay 中心令牌脱敏记录。
@@ -215,54 +219,86 @@ type ServerPolicy struct {
 	WebAuthnRPID     string           // 已配置的 WebAuthn RP ID（未启用时为空）
 }
 
-// AuthClaims 描述经 JWT 验签后注入请求上下文的账号身份与作用域声明。
+// AuthClaims 描述经 JWT 或 vhub_ 节点令牌验签后注入请求上下文的账号身份与作用域声明。
 type AuthClaims struct {
 	UserID      string     // 账号 UUID
 	Username    string     // 归一化用户名
 	Role        UserRole   // 账号角色
-	TokenID     string     // JWT ID（jti）
-	Scope       TokenScope // 令牌作用域（full / client / mfa_verify / mfa_enroll）
-	GrantID     string     // 当 scope=client 时对应的 client_grant ID
-	ExpiresAtMs int64      // 令牌过期时间（Unix 毫秒）
+	TokenID     string     // JWT ID（jti）或对应 relay_tokens ID
+	Scope       TokenScope // JWT 作用域（full / oauth / mfa_verify / mfa_enroll）
+	GrantID     string     // 当 scope=oauth 时对应的 oauth_grant ID
+	IsRelayAuth bool       // 当本次请求通过唯一长期 vhub_ 节点令牌直接鉴权访问节点目录与中继时为 true
+	ExpiresAtMs int64      // 令牌过期时间（Unix 毫秒，vhub_ 永不过期可为 0）
 }
 
-// ClientPairingCode 对应数据库 client_pairing_codes 表中的一次性客户端配对码脱敏记录。
-type ClientPairingCode struct {
-	ID          string // 配对请求 UUID
-	UserID      string // 所属账号 ID
-	Label       string // 用户备注名（如 macbook-pro）
-	CodePrefix  string // 脱敏展示前缀（如 vhubp_Ab12Cd34）
-	CodeHash    string // 明文配对码的 SHA-256 十六进制哈希
+// DaemonPairingCode 对应数据库 daemon_pairing_codes 表中的一次性节点临时接入码脱敏记录。
+type DaemonPairingCode struct {
+	ID            string // 配对请求 UUID
+	UserID        string // 所属账号 ID
+	Label         string // 用户备注名（如 mac-studio）
+	CodePrefix    string // 脱敏展示前缀（如 vhubn_Ab12Cd34）
+	CodeHash      string // 明文临时码的 SHA-256 十六进制哈希
+	ExpiresAtMs   int64  // 过期时间（Unix 毫秒）
+	ConsumedAtMs  int64  // 兑换时间（Unix 毫秒，0 表示尚未兑换）
+	RevokedAtMs   int64  // 主动吊销时间（Unix 毫秒，0 表示未吊销）
+	IssuedTokenID string // 兑换成功后生成的长期 relay_tokens.id
+	CreatedAtMs   int64  // 创建时间（Unix 毫秒）
+}
+
+// CreatedDaemonPairingLink 封装节点临时配对链接创建成功后的返回值，PlaintextCode 仅返回一次。
+type CreatedDaemonPairingLink struct {
+	Link          DaemonPairingCode // 已落盘的脱敏临时码记录
+	PlaintextCode string            // 完整 vhubn_* 明文临时码（仅创建时返回一次）
+}
+
+// ExchangeDaemonPairingResult 封装临时码兑换为唯一长期 Daemon vhub_ 令牌后的返回结果。
+type ExchangeDaemonPairingResult struct {
+	RelayToken string     // 完整长期 vhub_* 节点令牌（仅兑换时返回这一次）
+	Token      RelayToken // 已落盘的长期令牌脱敏元数据
+	HubVersion string     // 服务端版本号
+	Username   string     // 所属账号归一化用户名
+}
+
+// OAuthAuthCode 对应数据库 oauth_auth_codes 表中的短期一次性 PKCE 授权码记录。
+type OAuthAuthCode struct {
+	ID                  string // 授权码记录 UUID
+	UserID              string // 所属账号 ID
+	ClientID            string // OAuth2 公开客户端标识（如 verdor-desktop / verdor-cli / verdor-mobile）
+	RedirectURI         string // 严格白名单校验后的回调 URI
+	CodeHash            string // 明文授权码 SHA-256 哈希
+	CodeChallenge       string // RFC 7636 S256 Challenge
+	CodeChallengeMethod string // 固定 "S256"
+	Scope               string // 授权作用域（固定 "relay"）
+	DeviceName          string // 控制端展示名称
+	ExpiresAtMs         int64  // 过期时间（Unix 毫秒）
+	ConsumedAtMs        int64  // 消费时间（Unix 毫秒，0 表示尚未消费）
+	CreatedAtMs         int64  // 创建时间（Unix 毫秒）
+}
+
+// CreatedOAuthAuthCode 封装发起 OAuth2 授权确认后的回调跳转信息。
+type CreatedOAuthAuthCode struct {
+	Code        string // 一次性授权码明文（供直接测试或回调拼接）
+	RedirectTo  string // 携带 ?code=...&state=... 的完整安全回调地址
 	ExpiresAtMs int64  // 过期时间（Unix 毫秒）
-	ConsumedAtMs int64 // 消费时间（Unix 毫秒，0 表示尚未消费）
-	RevokedAtMs int64  // 主动吊销时间（Unix 毫秒，0 表示未吊销）
-	CreatedAtMs int64  // 创建时间（Unix 毫秒）
 }
 
-// CreatedPairingLink 封装配对码创建成功后的返回值，PlaintextCode 仅此一次返回。
-type CreatedPairingLink struct {
-	Link          ClientPairingCode // 已落盘的脱敏配对码记录
-	PlaintextCode string            // 完整 vhubp_* 明文配对码（仅创建时返回一次）
+// OAuthGrant 对应数据库 oauth_grants 表中纯控制端或手机端通过 OAuth2 授权的会话记录。
+type OAuthGrant struct {
+	ID           string // OAuth 授权 UUID
+	UserID       string // 所属账号 ID
+	ClientID     string // OAuth2 客户端标识（verdor-desktop / verdor-cli / verdor-mobile）
+	DeviceName   string // 设备名称
+	Platform     string // 运行平台
+	Scope        string // 授权作用域
+	LastUsedAtMs int64  // 最近一次使用或刷新时间（Unix 毫秒）
+	RevokedAtMs  int64  // 吊销时间（Unix 毫秒，0 表示有效）
+	CreatedAtMs  int64  // 授权时间（Unix 毫秒）
 }
 
-// ClientGrant 对应数据库 client_grants 表中已通过配对链接接入的客户端授权会话。
-type ClientGrant struct {
-	ID            string     // 客户端授权 UUID
-	UserID        string     // 所属账号 ID
-	PairingCodeID string     // 派生该授权的一次性配对码 ID（可空）
-	ClientName    string     // 客户端上报的设备展示名
-	Platform      string     // 客户端上报的系统与平台（如 darwin/arm64）
-	TokenScope    TokenScope // 固定为 client
-	LastUsedAtMs  int64      // 最近一次刷新或业务活跃时间（Unix 毫秒）
-	RevokedAtMs   int64      // 吊销时间（Unix 毫秒，0 表示有效）
-	CreatedAtMs   int64      // 配对签发时间（Unix 毫秒）
-}
-
-// ExchangePairingResult 封装一次性配对码原子消费兑换后的返回结果。
-type ExchangePairingResult struct {
-	Tokens     AuthTokenPair // scope=client 的双令牌
-	Grant      ClientGrant   // 新创建的客户端授权记录
-	HubVersion string        // 服务端版本号
+// OAuthTokenExchangeResult 封装标准 OAuth2 /oauth/token 响应字段。
+type OAuthTokenExchangeResult struct {
+	Tokens AuthTokenPair // scope=oauth 的 Access/Refresh 令牌与用户信息
+	Grant  OAuthGrant    // 对应已创建或关联的 OAuth 授权记录
 }
 
 // AuthTokenPair 描述登录、注册、MFA 验证通过或刷新后签发的双令牌结果。
@@ -412,4 +448,21 @@ func FormatPubKeyFingerprint(pub []byte) string {
 	sum := sha256.Sum256(pub)
 	encoded := strings.ToUpper(hex.EncodeToString(sum[:4]))
 	return encoded[:4] + "-" + encoded[4:]
+}
+
+// GenerateRelayToken 生成高熵唯一长期 Daemon 节点令牌（vhub_ 前缀），返回明文、13 字符脱敏前缀与 SHA-256 哈希。
+func GenerateRelayToken() (plaintext, prefix, hash string, err error) {
+	const (
+		randomBytes      = 32
+		prefixDisplayLen = 13 // "vhub_" (5) + 8 字符
+	)
+	buf := make([]byte, randomBytes)
+	if _, err := rand.Read(buf); err != nil {
+		return "", "", "", fmt.Errorf("generate relay token entropy: %w", err)
+	}
+	plaintext = RelayTokenPrefix + base64.RawURLEncoding.EncodeToString(buf)
+	prefix = plaintext[:prefixDisplayLen]
+	sum := sha256.Sum256([]byte(plaintext))
+	hash = hex.EncodeToString(sum[:])
+	return plaintext, prefix, hash, nil
 }

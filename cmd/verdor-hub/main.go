@@ -76,7 +76,7 @@ func printUsage(w io.Writer) {
 Commands:
   serve         Start VerdorHub single-port RPC & zero-knowledge Relay server (default)
   init-owner    Initialize the single owner account
-  token         Manage vhub_ Relay center tokens (create | list | revoke)
+  token         Inspect or revoke vhub_ Relay center tokens (list | revoke)
   node          Inspect or unbind registered Daemon nodes (list | remove)
   mfa           Inspect or emergency-reset account MFA factors (status | reset)
   version       Print version information`)
@@ -192,65 +192,18 @@ func runInitOwner(args []string, stdin io.Reader, stdout, stderr io.Writer) int 
 
 func runToken(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 {
-		_, _ = fmt.Fprintln(stderr, "usage: verdor-hub token <create|list|revoke> [flags]")
+		_, _ = fmt.Fprintln(stderr, "usage: verdor-hub token <list|revoke> [flags]")
 		return 2
 	}
 	switch args[0] {
-	case "create":
-		return runTokenCreate(args[1:], stdout, stderr)
 	case "list":
 		return runTokenList(args[1:], stdout, stderr)
 	case "revoke":
 		return runTokenRevoke(args[1:], stdout, stderr)
 	default:
-		_, _ = fmt.Fprintf(stderr, "unknown token subcommand %q (expected create|list|revoke)\n", args[0])
+		_, _ = fmt.Fprintf(stderr, "unknown token subcommand %q (expected list|revoke; use Web/CLI daemon pairing to issue tokens)\n", args[0])
 		return 2
 	}
-}
-
-func runTokenCreate(args []string, stdout, stderr io.Writer) int {
-	fs := flag.NewFlagSet("token create", flag.ContinueOnError)
-	fs.SetOutput(stderr)
-	cfgPath := fs.String("config", "", "Path to JSON config file")
-	dataDir := fs.String("data-dir", "", "Override data directory path")
-	username := fs.String("username", "", "Target account username")
-	label := fs.String("label", "", "Human-readable token label (e.g. mac-studio)")
-	expiresSec := fs.Int64("expires-in", 0, "Optional expiry duration in seconds (0 = never)")
-	if err := fs.Parse(args); err != nil {
-		if errors.Is(err, flag.ErrHelp) {
-			return 0
-		}
-		return 2
-	}
-	if strings.TrimSpace(*username) == "" || strings.TrimSpace(*label) == "" {
-		_, _ = fmt.Fprintln(stderr, "error: --username and --label are required")
-		return 2
-	}
-
-	_, store, err := openConfigAndStore(*cfgPath, *dataDir)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "%v\n", err)
-		return 1
-	}
-	defer func() { _ = store.Close() }()
-
-	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
-	defer cancel()
-
-	user, err := store.GetUserByUsername(ctx, contracts.NormalizeUsername(*username))
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "lookup user %q failed: %v\n", *username, err)
-		return 1
-	}
-	tokenSvc := token.NewService(token.ServiceConfig{Repo: store})
-	created, err := tokenSvc.CreateRelayToken(ctx, user.ID, *label, *expiresSec)
-	if err != nil {
-		_, _ = fmt.Fprintf(stderr, "create relay token failed: %v\n", err)
-		return 1
-	}
-	_, _ = fmt.Fprintf(stdout, "token_id: %s\nlabel: %s\nprefix: %s\ntoken: %s\n",
-		created.Token.ID, created.Token.Label, created.Token.TokenPrefix, created.PlaintextToken)
-	return 0
 }
 
 func runTokenList(args []string, stdout, stderr io.Writer) int {

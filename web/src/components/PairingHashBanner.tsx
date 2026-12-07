@@ -32,10 +32,10 @@ export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCod
         <div className="flex items-start gap-3">
           <Link2 className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--accent)' }} />
           <div className="space-y-1.5 text-sm">
-            <p className="font-medium">检测到客户端一次性配对链接</p>
+            <p className="font-medium">检测到守护节点一次性接入链接</p>
             <p style={{ color: 'var(--text-muted)' }}>
-              此链接用于让 <strong>幽篁桌面端</strong> 或终端 <code>verdor-cli hub pair</code>{' '}
-              一次性匹配接入，密钥仅保留在当前浏览器内存中，已自动从地址栏抹除。
+              此链接用于让目标宿主机上的 <strong>幽篁桌面端</strong> 或终端 <code>verdor-cli hub pair</code>{' '}
+              兑换唯一的长期 <code>vhub_</code> 节点令牌，密钥仅保留在当前浏览器内存中并已从地址栏抹除。
             </p>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button

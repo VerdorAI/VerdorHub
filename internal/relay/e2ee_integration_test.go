@@ -87,10 +87,11 @@ func TestZeroKnowledgeE2EEPenetrationAndIsolation(t *testing.T) {
 	defer cancel()
 
 	authClient := hubv1connect.NewAuthServiceClient(httpSrv.Client(), httpSrv.URL)
+	daemonPairClient := hubv1connect.NewDaemonPairingServiceClient(httpSrv.Client(), httpSrv.URL)
 	tokenClient := hubv1connect.NewRelayTokenServiceClient(httpSrv.Client(), httpSrv.URL)
 	nodeClient := hubv1connect.NewNodeDirectoryServiceClient(httpSrv.Client(), httpSrv.URL)
 
-	// 登录唯一主账号获取短期 JWT，并签发 vhub_* Relay 中心令牌。
+	// 登录唯一主账号获取短期 JWT，并经由 DaemonPairingService 临时配对链接兑换长期 vhub_ 节点令牌。
 	loginResp, err := authClient.Login(ctx, connect.NewRequest(&hubv1.LoginRequest{
 		Username: "owner",
 		Password: "OwnerZeroKnowledge1!",
@@ -101,21 +102,31 @@ func TestZeroKnowledgeE2EEPenetrationAndIsolation(t *testing.T) {
 	accessToken := loginResp.Msg.GetTokens().GetAccessToken()
 	userID := loginResp.Msg.GetTokens().GetUser().GetUserId()
 
-	createTokReq := connect.NewRequest(&hubv1.CreateRelayTokenRequest{Label: "mac-studio-e2ee"})
-	createTokReq.Header().Set("Authorization", "Bearer "+accessToken)
-	createTokResp, err := tokenClient.CreateRelayToken(ctx, createTokReq)
+	const daemonID = "daemon-e2ee-01"
+	linkReq := connect.NewRequest(&hubv1.CreateDaemonPairingLinkRequest{Label: "mac-studio-e2ee"})
+	linkReq.Header().Set("Authorization", "Bearer "+accessToken)
+	linkResp, err := daemonPairClient.CreateDaemonPairingLink(ctx, linkReq)
 	if err != nil {
-		t.Fatalf("CreateRelayToken failed: %v", err)
+		t.Fatalf("CreateDaemonPairingLink failed: %v", err)
 	}
-	relayTokenID := createTokResp.Msg.GetToken().GetTokenId()
-	relayPlainToken := createTokResp.Msg.GetPlaintextToken()
+	exResp, err := daemonPairClient.ExchangeDaemonPairingKey(ctx, connect.NewRequest(&hubv1.ExchangeDaemonPairingKeyRequest{
+		PairingCode: linkResp.Msg.GetPlaintextCode(),
+		DaemonId:    daemonID,
+		Hostname:    "mac-studio-e2ee",
+		OsArch:      "darwin/arm64",
+		Label:       "mac-studio-e2ee",
+	}))
+	if err != nil {
+		t.Fatalf("ExchangeDaemonPairingKey failed: %v", err)
+	}
+	relayTokenID := exResp.Msg.GetToken().GetTokenId()
+	relayPlainToken := exResp.Msg.GetRelayToken()
 
 	// 2. 启动模拟 Daemon：生成真实 Curve25519 静态密钥对，注册控制连接并在 yamux Stream 上提供 MockV99Service/Echo。
 	daemonKeypair, err := noise.DH25519.GenerateKeypair(rand.Reader)
 	if err != nil {
 		t.Fatalf("generate daemon Curve25519 keypair failed: %v", err)
 	}
-	const daemonID = "daemon-e2ee-01"
 	wsBaseURL := "ws" + strings.TrimPrefix(httpSrv.URL, "http")
 
 	simDaemon := startMockE2EEDaemon(t, ctx, wsBaseURL, relayPlainToken, daemonID, daemonKeypair)

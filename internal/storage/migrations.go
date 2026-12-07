@@ -38,9 +38,13 @@ var migrations = []migrationStep{
 		version: 3,
 		build:   buildV3MigrationSQL,
 	},
+	{
+		version: 4,
+		build:   buildV4MigrationSQL,
+	},
 }
 
-// MigrationSQL 返回指定驱动（"sqlite" 或 "postgres"）的全部版本（v1..v3）DDL 语句列表，
+// MigrationSQL 返回指定驱动（"sqlite" 或 "postgres"）的全部版本（v1..v4）DDL 语句列表，
 // 供迁移执行与跨驱动方言单测核验。
 func MigrationSQL(driver string) ([]string, error) {
 	var all []string
@@ -264,5 +268,61 @@ func buildV3MigrationSQL(driver string) ([]string, error) {
 		`ALTER TABLE refresh_tokens ADD COLUMN client_grant_id TEXT NOT NULL DEFAULT ''`,
 		`ALTER TABLE refresh_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'full'`,
 		`CREATE INDEX IF NOT EXISTS ix_refresh_tokens_client_grant_id ON refresh_tokens (client_grant_id)`,
+	}, nil
+}
+
+func buildV4MigrationSQL(driver string) ([]string, error) {
+	if _, err := resolveBinaryColumnType(driver); err != nil {
+		return nil, err
+	}
+
+	return []string{
+		`CREATE TABLE IF NOT EXISTS daemon_pairing_codes (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			label TEXT NOT NULL,
+			code_prefix TEXT NOT NULL,
+			code_hash TEXT NOT NULL UNIQUE,
+			expires_at BIGINT NOT NULL,
+			consumed_at BIGINT NOT NULL DEFAULT 0,
+			revoked_at BIGINT NOT NULL DEFAULT 0,
+			issued_token_id TEXT NOT NULL DEFAULT '',
+			created_at BIGINT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS ix_daemon_pairing_codes_user_id ON daemon_pairing_codes (user_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_daemon_pairing_codes_code_hash ON daemon_pairing_codes (code_hash)`,
+		`CREATE TABLE IF NOT EXISTS oauth_grants (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			client_id TEXT NOT NULL,
+			device_name TEXT NOT NULL,
+			platform TEXT NOT NULL,
+			scope TEXT NOT NULL DEFAULT 'relay',
+			last_used_at BIGINT NOT NULL DEFAULT 0,
+			revoked_at BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS ix_oauth_grants_user_id ON oauth_grants (user_id)`,
+		`CREATE TABLE IF NOT EXISTS oauth_auth_codes (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			client_id TEXT NOT NULL,
+			redirect_uri TEXT NOT NULL,
+			code_hash TEXT NOT NULL UNIQUE,
+			code_challenge TEXT NOT NULL,
+			code_challenge_method TEXT NOT NULL,
+			scope TEXT NOT NULL DEFAULT 'relay',
+			device_name TEXT NOT NULL DEFAULT '',
+			expires_at BIGINT NOT NULL,
+			consumed_at BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS ix_oauth_auth_codes_user_id ON oauth_auth_codes (user_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_oauth_auth_codes_code_hash ON oauth_auth_codes (code_hash)`,
+		`ALTER TABLE refresh_tokens ADD COLUMN oauth_grant_id TEXT NOT NULL DEFAULT ''`,
+		`CREATE INDEX IF NOT EXISTS ix_refresh_tokens_oauth_grant_id ON refresh_tokens (oauth_grant_id)`,
+		`UPDATE refresh_tokens SET revoked_at = 1, client_grant_id = '' WHERE scope = 'client' AND revoked_at = 0`,
+		`DROP TABLE IF EXISTS client_pairing_codes`,
+		`DROP TABLE IF EXISTS client_grants`,
 	}, nil
 }
