@@ -25,13 +25,24 @@ func (s *DBStore) CreateRefreshToken(ctx context.Context, token contracts.Refres
 		return fmt.Errorf("%w: refresh token id, user_id, family_id and token_hash are required", contracts.ErrInvalidArgument)
 	}
 
+	scope := token.Scope
+	if scope == "" {
+		if strings.TrimSpace(token.ClientGrantID) != "" {
+			scope = contracts.TokenScopeClient
+		} else {
+			scope = contracts.TokenScopeFull
+		}
+	}
+
 	return s.withWriteLock(func() error {
 		err := s.db.WithContext(ctx).Exec(
-			`INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, revoked_at, created_at)
-			 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+			`INSERT INTO refresh_tokens (id, user_id, family_id, client_grant_id, scope, token_hash, expires_at, revoked_at, created_at)
+			 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 			token.ID,
 			token.UserID,
 			token.FamilyID,
+			token.ClientGrantID,
+			string(scope),
 			token.TokenHash,
 			token.ExpiresAtMs,
 			token.RevokedAtMs,
@@ -44,19 +55,22 @@ func (s *DBStore) CreateRefreshToken(ctx context.Context, token contracts.Refres
 // GetRefreshTokenByHash 按 SHA-256 哈希查询刷新令牌；不存在时返回 [contracts.ErrNotFound]。
 func (s *DBStore) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (*contracts.RefreshToken, error) {
 	row := s.db.WithContext(ctx).Raw(
-		`SELECT id, user_id, family_id, token_hash, expires_at, revoked_at, created_at
+		`SELECT id, user_id, family_id, client_grant_id, scope, token_hash, expires_at, revoked_at, created_at
 		 FROM refresh_tokens WHERE token_hash = ?`,
 		tokenHash,
 	).Row()
 
 	var (
 		token     contracts.RefreshToken
+		scopeStr  string
 		revokedAt sql.NullInt64
 	)
 	if err := row.Scan(
 		&token.ID,
 		&token.UserID,
 		&token.FamilyID,
+		&token.ClientGrantID,
+		&scopeStr,
 		&token.TokenHash,
 		&token.ExpiresAtMs,
 		&revokedAt,
@@ -66,6 +80,11 @@ func (s *DBStore) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 	}
 	if revokedAt.Valid {
 		token.RevokedAtMs = revokedAt.Int64
+	}
+	if scopeStr != "" {
+		token.Scope = contracts.TokenScope(scopeStr)
+	} else {
+		token.Scope = contracts.TokenScopeFull
 	}
 	return &token, nil
 }
@@ -112,12 +131,23 @@ func (s *DBStore) RotateRefreshToken(ctx context.Context, oldTokenID string, rev
 				return contracts.ErrRefreshTokenReused
 			}
 
+			nextScope := next.Scope
+			if nextScope == "" {
+				if strings.TrimSpace(next.ClientGrantID) != "" {
+					nextScope = contracts.TokenScopeClient
+				} else {
+					nextScope = contracts.TokenScopeFull
+				}
+			}
+
 			if err := tx.Exec(
-				`INSERT INTO refresh_tokens (id, user_id, family_id, token_hash, expires_at, revoked_at, created_at)
-				 VALUES (?, ?, ?, ?, ?, ?, ?)`,
+				`INSERT INTO refresh_tokens (id, user_id, family_id, client_grant_id, scope, token_hash, expires_at, revoked_at, created_at)
+				 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)`,
 				next.ID,
 				next.UserID,
 				next.FamilyID,
+				next.ClientGrantID,
+				string(nextScope),
 				next.TokenHash,
 				next.ExpiresAtMs,
 				next.RevokedAtMs,

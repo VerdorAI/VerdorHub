@@ -13,16 +13,18 @@ VerdorHub/
 │   ├── buf.gen.yaml                  # protoc-gen-go + protoc-gen-connect-go
 │   └── verdor/hub/v1/hub.proto       # 唯一对外 RPC 契约
 ├── gen/verdor/hub/v1/                # 自动生成产物（严禁手改）
-├── cmd/verdor-hub/                   # CLI 入口（serve / init-owner / token / node / version）
+├── web/                              # 自带纯管理前端源码（Vite + React + Tailwind + Connect JSON）
+├── cmd/verdor-hub/                   # CLI 入口（serve / init-owner / token / node / mfa / version）
 └── internal/
     ├── contracts/                    # 纯标准库领域实体、哨兵错误与接口
     ├── config/                       # JSON + VERDOR_HUB_* 配置与 0700/0600 密钥管理
     ├── storage/                      # SQLite（默认）+ PostgreSQL（可选）双驱动与手工版本迁移
-    ├── auth/                         # 注册模式、Argon2id、JWT Access 与轮换 Refresh Token
+    ├── auth/                         # 注册模式、Argon2id、JWT Access、MFA、一次性配对与轮换刷新
     ├── token/                        # vhub_ Relay 中心令牌签发、核验与吊销联动
     ├── directory/                    # 节点目录融合、解绑与 OpenRelaySession 协调
     ├── relay/                        # DaemonControlHub（conn_gen）、TicketBroker（4408）与 BlindPipe
-    ├── transport/                    # 单端口路由（WSS + h2c connect-go）、JWT 拦截器与限流
+    ├── webui/                        # //go:embed all:dist 嵌入式静态前端与 SPA 安全头路由
+    ├── transport/                    # 单端口路由（WSS + h2c connect-go + WebUI）、JWT 拦截器与限流
     └── app/                          # bamboo-base/application/v2 生命周期装配与优雅关机
 ```
 

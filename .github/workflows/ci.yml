@@ -29,6 +29,19 @@ jobs:
         working-directory: proto
         run: buf lint
 
+      - name: Setup Node.js and pnpm (Web Admin UI)
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build built-in Web Admin UI
+        working-directory: web
+        run: |
+          npm install -g pnpm@11.6.0
+          pnpm install --frozen-lockfile
+          pnpm run typecheck
+          pnpm run build
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
@@ -132,8 +145,9 @@ jobs:
             verdor-hub:ci-smoke serve)"
 
           for _ in $(seq 1 20); do
-            if docker exec "${CID}" wget -q -O /dev/null http://127.0.0.1:8787/healthz; then
-              echo "VerdorHub container /healthz verified."
+            if docker exec "${CID}" wget -q -O /dev/null http://127.0.0.1:8787/healthz &&
+               docker exec "${CID}" wget -q -O - http://127.0.0.1:8787/ | grep -qF "VerdorHub"; then
+              echo "VerdorHub container /healthz and embedded Web UI verified."
               exit 0
             fi
             sleep 0.5

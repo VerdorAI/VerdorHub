@@ -361,6 +361,7 @@ func newTransportTestEnv(t *testing.T, mutate func(*config.Config)) *transportTe
 		Users:            store,
 		RefreshTokens:    store,
 		MFA:              store,
+		Pairing:          store,
 		Signer:           signer,
 		TOTPCipher:       totpCipher,
 		Passkey:          passkeyProvider,
@@ -397,6 +398,7 @@ func newTransportTestEnv(t *testing.T, mutate func(*config.Config)) *transportTe
 		MFA:        authSvc,
 		Tokens:     tokenSvc,
 		Directory:  dirSvc,
+		Pairing:    authSvc,
 		ControlHub: controlHub,
 		Broker:     broker,
 	})

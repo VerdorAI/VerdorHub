@@ -34,9 +34,13 @@ var migrations = []migrationStep{
 		version: 2,
 		build:   buildV2MigrationSQL,
 	},
+	{
+		version: 3,
+		build:   buildV3MigrationSQL,
+	},
 }
 
-// MigrationSQL 返回指定驱动（"sqlite" 或 "postgres"）的全部版本（v1..v2）DDL 语句列表，
+// MigrationSQL 返回指定驱动（"sqlite" 或 "postgres"）的全部版本（v1..v3）DDL 语句列表，
 // 供迁移执行与跨驱动方言单测核验。
 func MigrationSQL(driver string) ([]string, error) {
 	var all []string
@@ -223,5 +227,42 @@ func buildV2MigrationSQL(driver string) ([]string, error) {
 			UNIQUE (user_id, code_hash)
 		)`,
 		`CREATE INDEX IF NOT EXISTS ix_user_recovery_codes_user_id ON user_recovery_codes (user_id)`,
+	}, nil
+}
+
+func buildV3MigrationSQL(driver string) ([]string, error) {
+	if _, err := resolveBinaryColumnType(driver); err != nil {
+		return nil, err
+	}
+
+	return []string{
+		`CREATE TABLE IF NOT EXISTS client_pairing_codes (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			label TEXT NOT NULL,
+			code_prefix TEXT NOT NULL,
+			code_hash TEXT NOT NULL UNIQUE,
+			expires_at BIGINT NOT NULL,
+			consumed_at BIGINT NOT NULL DEFAULT 0,
+			revoked_at BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS ix_client_pairing_codes_user_id ON client_pairing_codes (user_id)`,
+		`CREATE UNIQUE INDEX IF NOT EXISTS ux_client_pairing_codes_code_hash ON client_pairing_codes (code_hash)`,
+		`CREATE TABLE IF NOT EXISTS client_grants (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			pairing_code_id TEXT NOT NULL DEFAULT '',
+			client_name TEXT NOT NULL,
+			platform TEXT NOT NULL,
+			token_scope TEXT NOT NULL DEFAULT 'client',
+			last_used_at BIGINT NOT NULL DEFAULT 0,
+			revoked_at BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL
+		)`,
+		`CREATE INDEX IF NOT EXISTS ix_client_grants_user_id ON client_grants (user_id)`,
+		`ALTER TABLE refresh_tokens ADD COLUMN client_grant_id TEXT NOT NULL DEFAULT ''`,
+		`ALTER TABLE refresh_tokens ADD COLUMN scope TEXT NOT NULL DEFAULT 'full'`,
+		`CREATE INDEX IF NOT EXISTS ix_refresh_tokens_client_grant_id ON refresh_tokens (client_grant_id)`,
 	}, nil
 }

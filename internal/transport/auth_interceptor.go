@@ -40,31 +40,36 @@ func ClaimsFromContext(ctx context.Context) (*contracts.AuthClaims, bool) {
 	return claims, ok && claims != nil
 }
 
-// InterceptorConfig 聚合鉴权校验器与限流器依赖。
+// InterceptorConfig 聚合鉴权校验器、客户端授权实时核验器与限流器依赖。
 type InterceptorConfig struct {
-	Signer       contracts.TokenSigner
-	LoginLimiter *KeyedLimiter
-	MfaLimiter   *KeyedLimiter
-	RelayLimiter *KeyedLimiter
+	Signer        contracts.TokenSigner
+	GrantVerifier contracts.ClientGrantVerifier
+	LoginLimiter  *KeyedLimiter
+	MfaLimiter    *KeyedLimiter
+	RelayLimiter  *KeyedLimiter
 }
 
-// NewAuthAndRateLimitInterceptor 创建统一处理公开路由放行、IP 限流、JWT 验签、三态 scope 硬隔离与账号频控的 Connect 拦截器。
+// NewAuthAndRateLimitInterceptor 创建统一处理公开路由放行、IP 限流、JWT 验签、四态 scope 硬隔离与账号频控的 Connect 拦截器。
 func NewAuthAndRateLimitInterceptor(cfg InterceptorConfig) connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
 			proc := req.Spec().Procedure
 
-			// 对登录与注册接口实施基于客户端 IP 的暴力破解防护。
-			if proc == hubv1connect.AuthServiceLoginProcedure || proc == hubv1connect.AuthServiceRegisterProcedure {
+			// 对登录、注册与客户端配对码兑换接口实施基于客户端 IP 的暴力破解防护。
+			if proc == hubv1connect.AuthServiceLoginProcedure ||
+				proc == hubv1connect.AuthServiceRegisterProcedure ||
+				proc == hubv1connect.ClientPairingServiceExchangePairingKeyProcedure {
 				if cfg.LoginLimiter != nil && !cfg.LoginLimiter.Allow(ClientIPFromContext(ctx)) {
 					return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many authentication requests, please retry later"))
 				}
 			}
 
-			// 若调用 RefreshToken 时携带了受限 MFA 票据（mfa_enroll / mfa_verify），按硬隔离红线直接拒绝。
+			// 若调用 RefreshToken 时携带了受限 MFA 票据（mfa_enroll / mfa_verify），按硬隔离红线直接拒绝；
+			// full 与 client 作用域令牌均允许进入 RefreshToken（client_grant 吊销态在服务层核验）。
 			if proc == hubv1connect.AuthServiceRefreshTokenProcedure {
 				if token, hasBearer := extractBearerToken(req.Header().Get("Authorization")); hasBearer && cfg.Signer != nil {
-					if claims, err := cfg.Signer.VerifyAccessToken(token); err == nil && claims.Scope != contracts.TokenScopeFull {
+					if claims, err := cfg.Signer.VerifyAccessToken(token); err == nil &&
+						(claims.Scope == contracts.TokenScopeMfaEnroll || claims.Scope == contracts.TokenScopeMfaVerify) {
 						return nil, connect.NewError(connect.CodePermissionDenied, contracts.ErrPermissionDenied)
 					}
 				}
@@ -87,9 +92,23 @@ func NewAuthAndRateLimitInterceptor(cfg InterceptorConfig) connect.UnaryIntercep
 				return nil, mapDomainError(err)
 			}
 
-			// 严格实施三态 JWT scope 白名单硬隔离：受限票据绝不允许访问非白名单 RPC。
+			// 严格实施四态 JWT scope 白名单硬隔离：受限票据与 client 授权绝不允许越权调用管理 RPC。
 			if !isProcedureAllowedForScope(proc, claims.Scope) {
 				return nil, connect.NewError(connect.CodePermissionDenied, contracts.ErrPermissionDenied)
+			}
+
+			// 若为一次性配对签发的客户端会话令牌（scope=client），实时核验所属 client_grant 尚未被吊销。
+			if claims.Scope == contracts.TokenScopeClient {
+				if cfg.GrantVerifier == nil {
+					return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrTokenRevoked)
+				}
+				active, gErr := cfg.GrantVerifier.IsClientGrantActive(ctx, claims.GrantID)
+				if gErr != nil {
+					return nil, mapDomainError(gErr)
+				}
+				if !active {
+					return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrTokenRevoked)
+				}
 			}
 
 			// 对 MFA 验证与绑定确认接口实施客户端 IP + 账号 ID 双维度防爆破令牌桶限流。
@@ -124,7 +143,8 @@ func isPublicProcedure(procedure string) bool {
 		hubv1connect.AuthServiceRegisterProcedure,
 		hubv1connect.AuthServiceLoginProcedure,
 		hubv1connect.AuthServiceRefreshTokenProcedure,
-		hubv1connect.AuthServiceLogoutProcedure:
+		hubv1connect.AuthServiceLogoutProcedure,
+		hubv1connect.ClientPairingServiceExchangePairingKeyProcedure:
 		return true
 	default:
 		return false
@@ -135,6 +155,14 @@ func isProcedureAllowedForScope(procedure string, scope contracts.TokenScope) bo
 	switch scope {
 	case contracts.TokenScopeFull:
 		return true
+	case contracts.TokenScopeClient:
+		switch procedure {
+		case hubv1connect.NodeDirectoryServiceListMyNodesProcedure,
+			hubv1connect.NodeDirectoryServiceOpenRelaySessionProcedure:
+			return true
+		default:
+			return false
+		}
 	case contracts.TokenScopeMfaEnroll:
 		switch procedure {
 		case hubv1connect.MfaServiceGetMfaStatusProcedure,

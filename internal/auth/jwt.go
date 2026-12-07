@@ -79,9 +79,25 @@ func (s *JWTSigner) SignAccessToken(user contracts.User) (string, int64, error) 
 	return s.SignScopedToken(user, contracts.TokenScopeFull, s.ttl)
 }
 
+// SignClientToken 为指定账号与已授权客户端签发 scope=client 的短期 HS256 Access Token（内嵌 grant_id），
+// 用于一次性配对后的客户端会话，服务端将实时核验 grant_id 活跃态。
+func (s *JWTSigner) SignClientToken(user contracts.User, grantID string) (string, int64, error) {
+	if s == nil {
+		return "", 0, fmt.Errorf("%w: jwt signer is nil", contracts.ErrConfigInvalid)
+	}
+	if strings.TrimSpace(grantID) == "" {
+		return "", 0, fmt.Errorf("%w: grant_id is required to sign client token", contracts.ErrInvalidArgument)
+	}
+	return s.signToken(user, contracts.TokenScopeClient, strings.TrimSpace(grantID), s.ttl)
+}
+
 // SignScopedToken 为指定账号签发包含 sub、username、role、scope、jti、iat、exp 的 HS256 JWT，
 // 用于签发正式令牌（full）或受限 MFA 临时票据（mfa_verify / mfa_enroll）。
 func (s *JWTSigner) SignScopedToken(user contracts.User, scope contracts.TokenScope, ttl time.Duration) (string, int64, error) {
+	return s.signToken(user, scope, "", ttl)
+}
+
+func (s *JWTSigner) signToken(user contracts.User, scope contracts.TokenScope, grantID string, ttl time.Duration) (string, int64, error) {
 	if s == nil {
 		return "", 0, fmt.Errorf("%w: jwt signer is nil", contracts.ErrConfigInvalid)
 	}
@@ -102,6 +118,7 @@ func (s *JWTSigner) SignScopedToken(user contracts.User, scope contracts.TokenSc
 		Username: user.Username,
 		Role:     user.Role,
 		Scope:    scope,
+		GrantID:  grantID,
 		RegisteredClaims: jwt.RegisteredClaims{
 			Issuer:    JWTIssuer,
 			Subject:   user.ID,
@@ -161,6 +178,9 @@ func (s *JWTSigner) VerifyAccessToken(tokenStr string) (*contracts.AuthClaims, e
 	if !scope.Valid() {
 		return nil, contracts.ErrUnauthorized
 	}
+	if scope == contracts.TokenScopeClient && strings.TrimSpace(claims.GrantID) == "" {
+		return nil, contracts.ErrUnauthorized
+	}
 
 	if claims.ID != "" && s.isTokenInvalidated(claims.ID) {
 		return nil, contracts.ErrMfaTokenInvalidated
@@ -177,6 +197,7 @@ func (s *JWTSigner) VerifyAccessToken(tokenStr string) (*contracts.AuthClaims, e
 		Role:        claims.Role,
 		TokenID:     claims.ID,
 		Scope:       scope,
+		GrantID:     claims.GrantID,
 		ExpiresAtMs: expMs,
 	}, nil
 }
@@ -305,6 +326,7 @@ type accessTokenClaims struct {
 	Username string               `json:"username"`
 	Role     contracts.UserRole   `json:"role"`
 	Scope    contracts.TokenScope `json:"scope,omitempty"`
+	GrantID  string               `json:"grant_id,omitempty"`
 	jwt.RegisteredClaims
 }
 

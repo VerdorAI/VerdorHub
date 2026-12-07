@@ -13,6 +13,8 @@ import (
 type TokenSigner interface {
 	// SignAccessToken 为指定账号签发正式（scope=full）短期 JWT Access Token。
 	SignAccessToken(user User) (token string, expiresAtMs int64, err error)
+	// SignClientToken 为指定账号与已授权客户端（scope=client）签发短期 JWT Access Token。
+	SignClientToken(user User, grantID string) (token string, expiresAtMs int64, err error)
 	// SignScopedToken 为指定账号按给定作用域与有效期签发 JWT（如 mfa_verify / mfa_enroll）。
 	SignScopedToken(user User, scope TokenScope, ttl time.Duration) (token string, expiresAtMs int64, err error)
 	// VerifyAccessToken 校验 JWT 签名、时效与作废状态并解析出含作用域的 [AuthClaims]。
@@ -125,4 +127,27 @@ type NodeDirectoryService interface {
 	RemoveMyNode(ctx context.Context, userID, daemonID string) error
 	// OpenRelaySession 申请接入当前账号名下指定在线节点的一次性中继会话。
 	OpenRelaySession(ctx context.Context, userID, daemonID string) (RelaySessionInfo, error)
+}
+
+// ClientGrantVerifier 供鉴权拦截器实时校验 scope=client 对应的客户端授权是否仍活跃未吊销。
+type ClientGrantVerifier interface {
+	// IsClientGrantActive 检查指定 client_grant 是否存在且未被吊销。
+	IsClientGrantActive(ctx context.Context, grantID string) (bool, error)
+}
+
+// ClientPairingService 定义一次性客户端配对链接与已接入客户端授权管理业务接口。
+type ClientPairingService interface {
+	ClientGrantVerifier
+	// CreatePairingLink 为指定账号创建短期一次性客户端配对码（默认 5 分钟），明文仅本次返回一次。
+	CreatePairingLink(ctx context.Context, userID, label string, ttlSec int64) (CreatedPairingLink, error)
+	// ListPairingLinks 列出当前账号名下全部客户端配对记录（按创建时间倒序）。
+	ListPairingLinks(ctx context.Context, userID string) ([]ClientPairingCode, error)
+	// RevokePairingLink 主动吊销归属指定账号、尚未消费的配对码。
+	RevokePairingLink(ctx context.Context, userID, linkID string) error
+	// ExchangePairingKey 免前置登录原子核销一次性配对码，创建客户端授权并签发 scope=client 双令牌。
+	ExchangePairingKey(ctx context.Context, pairingCode, clientName, platform string) (ExchangePairingResult, error)
+	// ListClientGrants 列出指定账号名下全部已配对客户端授权记录。
+	ListClientGrants(ctx context.Context, userID string) ([]ClientGrant, error)
+	// RevokeClientGrant 吊销归属指定账号的客户端授权并同步作废全部关联 Refresh Token。
+	RevokeClientGrant(ctx context.Context, userID, grantID string) error
 }

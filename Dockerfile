@@ -1,9 +1,22 @@
 # syntax=docker/dockerfile:1
 
-# VerdorHub 纯 Go 零 CGO 多架构生产镜像（无外部本地上下文依赖）
+# VerdorHub 纯 Go 零 CGO 多架构生产镜像（内置 //go:embed Web 管理前端，无外部本地上下文依赖）
 #
 # 本地快速构建：
 #   docker build --build-arg VERSION=0.3.0-dev --build-arg COMMIT=$(git rev-parse --short HEAD) -t verdor-hub:local .
+
+FROM --platform=$BUILDPLATFORM node:22-alpine AS web-builder
+
+WORKDIR /workspace/VerdorAI/VerdorHub/web
+
+RUN npm install -g pnpm@11.6.0
+
+COPY web/package.json web/pnpm-lock.yaml ./
+RUN --mount=type=cache,target=/root/.local/share/pnpm/store \
+    pnpm install --frozen-lockfile
+
+COPY web/ ./
+RUN pnpm run build
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
 
@@ -20,6 +33,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
     CGO_ENABLED=0 go mod download
 
 COPY . .
+COPY --from=web-builder /workspace/VerdorAI/VerdorHub/internal/webui/dist ./internal/webui/dist
 
 RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
@@ -31,7 +45,7 @@ RUN --mount=type=cache,target=/go/pkg/mod \
 FROM alpine:3.21 AS runtime
 
 LABEL org.opencontainers.image.title="VerdorHub" \
-      org.opencontainers.image.description="Zero-knowledge Relay & minimal account node center for Verdor (幽篁)" \
+      org.opencontainers.image.description="Zero-knowledge Relay, built-in management console & minimal account node center for Verdor (幽篁)" \
       org.opencontainers.image.url="https://verdor.dev" \
       org.opencontainers.image.source="https://github.com/VerdorAI/VerdorHub" \
       org.opencontainers.image.documentation="https://github.com/VerdorAI/VerdorHub#readme" \

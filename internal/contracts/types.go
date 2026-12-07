@@ -15,6 +15,8 @@ import (
 const (
 	// RelayTokenPrefix 锁定 Relay 中心令牌明文前缀（符合 spec/0004 品牌标识规范）。
 	RelayTokenPrefix = "vhub_"
+	// PairingCodePrefix 锁定客户端一次性配对码明文前缀。
+	PairingCodePrefix = "vhubp_"
 	// RefreshTokenPrefix 锁定用户 Refresh Token 明文前缀。
 	RefreshTokenPrefix = "vhr_"
 	// Curve25519PubKeyLen 锁定 Noise NK 使用的 Curve25519 公钥精确字节长度。
@@ -58,8 +60,10 @@ const (
 type TokenScope string
 
 const (
-	// TokenScopeFull 表示已完成全部认证（含必要 MFA）的正式业务会话令牌。
+	// TokenScopeFull 表示已完成全部认证（含必要 MFA）的正式管理与业务会话令牌。
 	TokenScopeFull TokenScope = "full"
+	// TokenScopeClient 表示通过一次性配对链接兑换的受限客户端接入令牌（仅允许节点目录与中继建连）。
+	TokenScopeClient TokenScope = "client"
 	// TokenScopeMfaVerify 表示仅通过密码验证、待完成二次验证的受限临时票据。
 	TokenScopeMfaVerify TokenScope = "mfa_verify"
 	// TokenScopeMfaEnroll 表示强制 MFA 模式下尚未绑定因子、仅允许完成首次绑定的受限临时票据。
@@ -68,7 +72,7 @@ const (
 
 // Valid 校验 JWT 作用域是否为受支持的枚举值。
 func (s TokenScope) Valid() bool {
-	return s == TokenScopeFull || s == TokenScopeMfaVerify || s == TokenScopeMfaEnroll
+	return s == TokenScopeFull || s == TokenScopeClient || s == TokenScopeMfaVerify || s == TokenScopeMfaEnroll
 }
 
 // MfaPolicy 描述 Hub 实例的二次验证强制策略。
@@ -128,13 +132,15 @@ type User struct {
 
 // RefreshToken 对应数据库 refresh_tokens 表中的可轮换刷新令牌记录。
 type RefreshToken struct {
-	ID          string // 刷新令牌记录 UUID
-	UserID      string // 所属账号 ID
-	FamilyID    string // 同一次登录派生出的轮换族 ID（重放检测整族吊销）
-	TokenHash   string // 明文 Refresh Token 的 SHA-256 十六进制哈希
-	ExpiresAtMs int64  // 绝对过期时间（Unix 毫秒）
-	RevokedAtMs int64  // 吊销时间（Unix 毫秒，0 表示未吊销）
-	CreatedAtMs int64  // 创建时间（Unix 毫秒）
+	ID            string     // 刷新令牌记录 UUID
+	UserID        string     // 所属账号 ID
+	FamilyID      string     // 同一次登录派生出的轮换族 ID（重放检测整族吊销）
+	ClientGrantID string     // 若归属客户端配对会话则为对应 grant ID；管理员登录为空
+	Scope         TokenScope // 刷新签发的作用域（full / client）
+	TokenHash     string     // 明文 Refresh Token 的 SHA-256 十六进制哈希
+	ExpiresAtMs   int64      // 绝对过期时间（Unix 毫秒）
+	RevokedAtMs   int64      // 吊销时间（Unix 毫秒，0 表示未吊销）
+	CreatedAtMs   int64      // 创建时间（Unix 毫秒）
 }
 
 // RelayToken 对应数据库 relay_tokens 表中的 Relay 中心令牌脱敏记录。
@@ -215,8 +221,48 @@ type AuthClaims struct {
 	Username    string     // 归一化用户名
 	Role        UserRole   // 账号角色
 	TokenID     string     // JWT ID（jti）
-	Scope       TokenScope // 令牌作用域（full / mfa_verify / mfa_enroll）
+	Scope       TokenScope // 令牌作用域（full / client / mfa_verify / mfa_enroll）
+	GrantID     string     // 当 scope=client 时对应的 client_grant ID
 	ExpiresAtMs int64      // 令牌过期时间（Unix 毫秒）
+}
+
+// ClientPairingCode 对应数据库 client_pairing_codes 表中的一次性客户端配对码脱敏记录。
+type ClientPairingCode struct {
+	ID          string // 配对请求 UUID
+	UserID      string // 所属账号 ID
+	Label       string // 用户备注名（如 macbook-pro）
+	CodePrefix  string // 脱敏展示前缀（如 vhubp_Ab12Cd34）
+	CodeHash    string // 明文配对码的 SHA-256 十六进制哈希
+	ExpiresAtMs int64  // 过期时间（Unix 毫秒）
+	ConsumedAtMs int64 // 消费时间（Unix 毫秒，0 表示尚未消费）
+	RevokedAtMs int64  // 主动吊销时间（Unix 毫秒，0 表示未吊销）
+	CreatedAtMs int64  // 创建时间（Unix 毫秒）
+}
+
+// CreatedPairingLink 封装配对码创建成功后的返回值，PlaintextCode 仅此一次返回。
+type CreatedPairingLink struct {
+	Link          ClientPairingCode // 已落盘的脱敏配对码记录
+	PlaintextCode string            // 完整 vhubp_* 明文配对码（仅创建时返回一次）
+}
+
+// ClientGrant 对应数据库 client_grants 表中已通过配对链接接入的客户端授权会话。
+type ClientGrant struct {
+	ID            string     // 客户端授权 UUID
+	UserID        string     // 所属账号 ID
+	PairingCodeID string     // 派生该授权的一次性配对码 ID（可空）
+	ClientName    string     // 客户端上报的设备展示名
+	Platform      string     // 客户端上报的系统与平台（如 darwin/arm64）
+	TokenScope    TokenScope // 固定为 client
+	LastUsedAtMs  int64      // 最近一次刷新或业务活跃时间（Unix 毫秒）
+	RevokedAtMs   int64      // 吊销时间（Unix 毫秒，0 表示有效）
+	CreatedAtMs   int64      // 配对签发时间（Unix 毫秒）
+}
+
+// ExchangePairingResult 封装一次性配对码原子消费兑换后的返回结果。
+type ExchangePairingResult struct {
+	Tokens     AuthTokenPair // scope=client 的双令牌
+	Grant      ClientGrant   // 新创建的客户端授权记录
+	HubVersion string        // 服务端版本号
 }
 
 // AuthTokenPair 描述登录、注册、MFA 验证通过或刷新后签发的双令牌结果。

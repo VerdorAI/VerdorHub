@@ -15,6 +15,9 @@ deploy/
 proto/
 *.md
 docker-compose*.yml
+web/node_modules/
+web/dist/
+internal/webui/dist/assets/
 .DS_Store
 .idea/
 .vscode/

@@ -18,6 +18,7 @@ import (
 	"github.com/VerdorAI/VerdorHub/internal/storage"
 	"github.com/VerdorAI/VerdorHub/internal/token"
 	"github.com/VerdorAI/VerdorHub/internal/transport"
+	"github.com/VerdorAI/VerdorHub/internal/webui"
 	"github.com/bamboo-services/bamboo-base-go/application/v2"
 	"github.com/bamboo-services/bamboo-base-go/foundation/v2/apperr"
 	"github.com/bamboo-services/bamboo-base-go/foundation/v2/ctxkey"
@@ -97,6 +98,7 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 		Users:            store,
 		RefreshTokens:    store,
 		MFA:              store,
+		Pairing:          store,
 		Signer:           signer,
 		TOTPCipher:       totpCipher,
 		Passkey:          passkeyProvider,
@@ -160,8 +162,10 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 		MFA:        authSvc,
 		Tokens:     tokenSvc,
 		Directory:  dirSvc,
+		Pairing:    authSvc,
 		ControlHub: controlHub,
 		Broker:     broker,
+		WebUI:      webui.Handler(),
 		Logger:     opts.Logger,
 		OnListen: func(addr net.Addr) {
 			rt.mu.Lock()
@@ -210,6 +214,9 @@ func (r *Runtime) RelayTokenService() contracts.RelayTokenService { return r.tok
 
 // NodeDirectoryService 返回内部节点目录服务实例。
 func (r *Runtime) NodeDirectoryService() contracts.NodeDirectoryService { return r.dirSvc }
+
+// ClientPairingService 返回内部客户端配对链接与授权管理服务实例。
+func (r *Runtime) ClientPairingService() contracts.ClientPairingService { return r.authSvc }
 
 // Broker 返回内部一次性中继票据与盲转发代理实例（便于观测并发计数）。
 func (r *Runtime) Broker() *relay.TicketBroker { return r.broker }

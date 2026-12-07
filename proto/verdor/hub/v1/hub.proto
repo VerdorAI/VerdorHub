@@ -341,3 +341,85 @@ message OpenRelaySessionResponse {
   string relay_ws_path = 5;
   int64 expires_at_unix_ms = 6;
 }
+
+
+// ClientPairingService 管理面向客户端（VerdorDesktop / VerdorCLI）的一次性配对链接与授权会话。
+service ClientPairingService {
+  // 创建短期一次性客户端配对码；前端据此拼接为 https://<hub-host>#<plaintext_code> 供一键复制。
+  rpc CreatePairingLink(CreatePairingLinkRequest) returns (CreatePairingLinkResponse);
+  // 列出当前账号名下全部配对请求（脱敏前缀、消费态与作废态）。
+  rpc ListPairingLinks(ListPairingLinksRequest) returns (ListPairingLinksResponse);
+  // 主动吊销尚未被消费的一次性配对码。
+  rpc RevokePairingLink(RevokePairingLinkRequest) returns (RevokePairingLinkResponse);
+  // 免前置登录接口：客户端粘贴配对链接后提交配对码，原子消费并签发 scope=client 持久化凭据。
+  rpc ExchangePairingKey(ExchangePairingKeyRequest) returns (ExchangePairingKeyResponse);
+  // 列出已通过配对链接接入的客户端授权会话清单。
+  rpc ListClientGrants(ListClientGrantsRequest) returns (ListClientGrantsResponse);
+  // 吊销指定客户端授权，连带作废关联 Refresh Token 并即时阻断接入。
+  rpc RevokeClientGrant(RevokeClientGrantRequest) returns (RevokeClientGrantResponse);
+}
+
+message PairingLinkInfo {
+  string link_id = 1;
+  string label = 2;
+  string code_prefix = 3;
+  int64 created_at_ms = 4;
+  int64 expires_at_ms = 5;
+  int64 consumed_at_ms = 6;
+  int64 revoked_at_ms = 7;
+}
+
+message CreatePairingLinkRequest {
+  string label = 1;
+  int64 ttl_sec = 2;
+}
+
+message CreatePairingLinkResponse {
+  PairingLinkInfo link = 1;
+  string plaintext_code = 2;
+}
+
+message ListPairingLinksRequest {}
+
+message ListPairingLinksResponse {
+  repeated PairingLinkInfo links = 1;
+}
+
+message RevokePairingLinkRequest {
+  string link_id = 1;
+}
+
+message RevokePairingLinkResponse {}
+
+message ClientGrantInfo {
+  string grant_id = 1;
+  string client_name = 2;
+  string platform = 3;
+  int64 created_at_ms = 4;
+  int64 last_used_at_ms = 5;
+  int64 revoked_at_ms = 6;
+}
+
+message ExchangePairingKeyRequest {
+  string pairing_code = 1;
+  string client_name = 2;
+  string platform = 3;
+}
+
+message ExchangePairingKeyResponse {
+  AuthTokens tokens = 1;
+  ClientGrantInfo grant = 2;
+  string hub_version = 3;
+}
+
+message ListClientGrantsRequest {}
+
+message ListClientGrantsResponse {
+  repeated ClientGrantInfo grants = 1;
+}
+
+message RevokeClientGrantRequest {
+  string grant_id = 1;
+}
+
+message RevokeClientGrantResponse {}

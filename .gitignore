@@ -6,6 +6,12 @@
 *.out
 *.prof
 
+# 前端依赖与静态构建产物（仅保留 dist/.gitkeep 维持 go:embed 目录占位）
+web/node_modules/
+web/dist/
+internal/webui/dist/*
+!internal/webui/dist/.gitkeep
+
 # 本地运行数据与密钥
 *.sqlite
 *.sqlite3

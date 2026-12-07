@@ -131,6 +131,18 @@ jobs:
             exit 1
           fi
 
+      - name: Setup Node.js and build embedded Web Admin UI
+        uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+
+      - name: Build embedded Web UI bundle
+        working-directory: web
+        run: |
+          npm install -g pnpm@11.6.0
+          pnpm install --frozen-lockfile
+          pnpm run build
+
       - name: Setup Go
         uses: actions/setup-go@v5
         with:
@@ -457,7 +469,8 @@ jobs:
             verdor-hub:release-smoke serve)"
 
           for _ in $(seq 1 20); do
-            if docker exec "${CID}" wget -q -O /dev/null http://127.0.0.1:8787/healthz; then
+            if docker exec "${CID}" wget -q -O /dev/null http://127.0.0.1:8787/healthz &&
+               docker exec "${CID}" wget -q -O - http://127.0.0.1:8787/ | grep -qF "VerdorHub"; then
               echo "Release smoke test passed for VerdorHub ${VER}."
               exit 0
             fi

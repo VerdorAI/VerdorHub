@@ -33,11 +33,17 @@ type NodeDirectoryRPCHandler struct {
 	svc contracts.NodeDirectoryService
 }
 
+// ClientPairingRPCHandler 将 [contracts.ClientPairingService] 适配为 verdor.hub.v1.ClientPairingService Connect 处理器。
+type ClientPairingRPCHandler struct {
+	svc contracts.ClientPairingService
+}
+
 var (
 	_ hubv1connect.AuthServiceHandler          = (*AuthRPCHandler)(nil)
 	_ hubv1connect.MfaServiceHandler           = (*MfaRPCHandler)(nil)
 	_ hubv1connect.RelayTokenServiceHandler    = (*RelayTokenRPCHandler)(nil)
 	_ hubv1connect.NodeDirectoryServiceHandler = (*NodeDirectoryRPCHandler)(nil)
+	_ hubv1connect.ClientPairingServiceHandler = (*ClientPairingRPCHandler)(nil)
 )
 
 // GetServerPolicy 返回当前实例的注册策略、主账号初始化状态、MFA 策略与 Passkey 可用性。
@@ -573,5 +579,137 @@ func toProtoRelayTokenInfo(t contracts.RelayToken) *hubv1.RelayTokenInfo {
 		ExpiresAtMs:  t.ExpiresAtMs,
 		RevokedAtMs:  t.RevokedAtMs,
 		LastUsedAtMs: t.LastUsedAtMs,
+	}
+}
+
+// ==============================
+// ClientPairingRPCHandler 方法实现
+// ==============================
+
+// CreatePairingLink 创建短期一次性客户端配对码（plaintext_code 仅本次返回一次）。
+func (h *ClientPairingRPCHandler) CreatePairingLink(
+	ctx context.Context,
+	req *connect.Request[hubv1.CreatePairingLinkRequest],
+) (*connect.Response[hubv1.CreatePairingLinkResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
+	}
+	created, err := h.svc.CreatePairingLink(ctx, claims.UserID, req.Msg.GetLabel(), req.Msg.GetTtlSec())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.CreatePairingLinkResponse{
+		Link:          toProtoPairingLinkInfo(created.Link),
+		PlaintextCode: created.PlaintextCode,
+	}), nil
+}
+
+// ListPairingLinks 列出当前账号名下全部客户端配对链接记录。
+func (h *ClientPairingRPCHandler) ListPairingLinks(
+	ctx context.Context,
+	_ *connect.Request[hubv1.ListPairingLinksRequest],
+) (*connect.Response[hubv1.ListPairingLinksResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
+	}
+	links, err := h.svc.ListPairingLinks(ctx, claims.UserID)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	out := make([]*hubv1.PairingLinkInfo, 0, len(links))
+	for _, item := range links {
+		out = append(out, toProtoPairingLinkInfo(item))
+	}
+	return connect.NewResponse(&hubv1.ListPairingLinksResponse{Links: out}), nil
+}
+
+// RevokePairingLink 主动吊销尚未被消费的一次性配对码。
+func (h *ClientPairingRPCHandler) RevokePairingLink(
+	ctx context.Context,
+	req *connect.Request[hubv1.RevokePairingLinkRequest],
+) (*connect.Response[hubv1.RevokePairingLinkResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
+	}
+	if err := h.svc.RevokePairingLink(ctx, claims.UserID, req.Msg.GetLinkId()); err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.RevokePairingLinkResponse{}), nil
+}
+
+// ExchangePairingKey 原子消费一次性配对码并签发 scope=client 双令牌。
+func (h *ClientPairingRPCHandler) ExchangePairingKey(
+	ctx context.Context,
+	req *connect.Request[hubv1.ExchangePairingKeyRequest],
+) (*connect.Response[hubv1.ExchangePairingKeyResponse], error) {
+	res, err := h.svc.ExchangePairingKey(ctx, req.Msg.GetPairingCode(), req.Msg.GetClientName(), req.Msg.GetPlatform())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.ExchangePairingKeyResponse{
+		Tokens:     toProtoAuthTokens(res.Tokens),
+		Grant:      toProtoClientGrantInfo(res.Grant),
+		HubVersion: res.HubVersion,
+	}), nil
+}
+
+// ListClientGrants 列出当前账号名下全部已配对客户端授权记录。
+func (h *ClientPairingRPCHandler) ListClientGrants(
+	ctx context.Context,
+	_ *connect.Request[hubv1.ListClientGrantsRequest],
+) (*connect.Response[hubv1.ListClientGrantsResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
+	}
+	grants, err := h.svc.ListClientGrants(ctx, claims.UserID)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	out := make([]*hubv1.ClientGrantInfo, 0, len(grants))
+	for _, item := range grants {
+		out = append(out, toProtoClientGrantInfo(item))
+	}
+	return connect.NewResponse(&hubv1.ListClientGrantsResponse{Grants: out}), nil
+}
+
+// RevokeClientGrant 吊销指定客户端授权并同步作废全部关联刷新令牌。
+func (h *ClientPairingRPCHandler) RevokeClientGrant(
+	ctx context.Context,
+	req *connect.Request[hubv1.RevokeClientGrantRequest],
+) (*connect.Response[hubv1.RevokeClientGrantResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
+	}
+	if err := h.svc.RevokeClientGrant(ctx, claims.UserID, req.Msg.GetGrantId()); err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.RevokeClientGrantResponse{}), nil
+}
+
+func toProtoPairingLinkInfo(l contracts.ClientPairingCode) *hubv1.PairingLinkInfo {
+	return &hubv1.PairingLinkInfo{
+		LinkId:       l.ID,
+		Label:        l.Label,
+		CodePrefix:   l.CodePrefix,
+		CreatedAtMs:  l.CreatedAtMs,
+		ExpiresAtMs:  l.ExpiresAtMs,
+		ConsumedAtMs: l.ConsumedAtMs,
+		RevokedAtMs:  l.RevokedAtMs,
+	}
+}
+
+func toProtoClientGrantInfo(g contracts.ClientGrant) *hubv1.ClientGrantInfo {
+	return &hubv1.ClientGrantInfo{
+		GrantId:      g.ID,
+		ClientName:   g.ClientName,
+		Platform:     g.Platform,
+		CreatedAtMs:  g.CreatedAtMs,
+		LastUsedAtMs: g.LastUsedAtMs,
+		RevokedAtMs:  g.RevokedAtMs,
 	}
 }

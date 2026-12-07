@@ -8,7 +8,8 @@
 flowchart TB
   CMD["cmd/verdor-hub<br/>(标准库 CLI 子命令分发)"]
   APP["internal/app<br/>(bamboo-base/application/v2 装配与优雅关机)"]
-  TRANS["internal/transport<br/>(单端口 WSS 优先分流 + h2c connect-go + JWT/限流)"]
+  WEBUI["internal/webui<br/>(//go:embed all:dist 嵌入式纯管理前端)"]
+  TRANS["internal/transport<br/>(单端口 WSS 优先分流 + h2c connect-go + WebUI + JWT/限流)"]
   AUTH["internal/auth<br/>(注册策略 · Argon2id · JWT · Refresh 轮换)"]
   TOKEN["internal/token<br/>(vhub_ 令牌签发 · SHA-256 核验 · 即时吊销)"]
   DIR["internal/directory<br/>(节点目录融合 · 解绑踢下线 · OpenRelaySession)"]
@@ -29,6 +30,7 @@ flowchart TB
   APP --> TOKEN
   APP --> DIR
   APP --> RELAY
+  APP --> WEBUI
   APP --> TRANS
   TRANS --> GEN
   TRANS --> CONTRACTS

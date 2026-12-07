@@ -27,17 +27,19 @@ import (
 
 // ServerConfig 聚合构造单端口传输层 [Server] 所需的全部业务与安全依赖。
 type ServerConfig struct {
-	Config        *config.Config
-	Signer        contracts.TokenSigner
-	Auth          contracts.AuthService
-	MFA           contracts.MfaService
-	Tokens        contracts.RelayTokenService
-	Directory     contracts.NodeDirectoryService
-	ControlHub    *relay.DaemonControlHub
-	Broker        *relay.TicketBroker
-	Logger        *slog.Logger
-	OnListen      func(addr net.Addr)
-	DisableH2C    bool // 仅在 TLS 启用或特殊测试场景按需关闭 h2c
+	Config     *config.Config
+	Signer     contracts.TokenSigner
+	Auth       contracts.AuthService
+	MFA        contracts.MfaService
+	Tokens     contracts.RelayTokenService
+	Directory  contracts.NodeDirectoryService
+	Pairing    contracts.ClientPairingService
+	ControlHub *relay.DaemonControlHub
+	Broker     *relay.TicketBroker
+	WebUI      http.Handler // 可选：内置纯静态管理前端处理器（处理非 RPC 的 GET/HEAD 请求）
+	Logger     *slog.Logger
+	OnListen   func(addr net.Addr)
+	DisableH2C bool // 仅在 TLS 启用或特殊测试场景按需关闭 h2c
 }
 
 // Server 承载 VerdorHub 的单端口路由分流、HTTP 服务器与优雅停机能力。
@@ -84,10 +86,11 @@ func NewServer(cfg ServerConfig) *Server {
 	relayLimiter := NewKeyedLimiter(rate.Limit(float64(relayPerSec)), relayBurst)
 
 	interceptor := NewAuthAndRateLimitInterceptor(InterceptorConfig{
-		Signer:       cfg.Signer,
-		LoginLimiter: loginLimiter,
-		MfaLimiter:   mfaLimiter,
-		RelayLimiter: relayLimiter,
+		Signer:        cfg.Signer,
+		GrantVerifier: cfg.Pairing,
+		LoginLimiter:  loginLimiter,
+		MfaLimiter:    mfaLimiter,
+		RelayLimiter:  relayLimiter,
 	})
 	connectOpts := []connect.HandlerOption{
 		connect.WithInterceptors(interceptor),
@@ -124,6 +127,13 @@ func NewServer(cfg ServerConfig) *Server {
 	if cfg.Directory != nil {
 		path, h := hubv1connect.NewNodeDirectoryServiceHandler(&NodeDirectoryRPCHandler{svc: cfg.Directory}, connectOpts...)
 		rpcMux.Handle(path, h)
+	}
+	if cfg.Pairing != nil {
+		path, h := hubv1connect.NewClientPairingServiceHandler(&ClientPairingRPCHandler{svc: cfg.Pairing}, connectOpts...)
+		rpcMux.Handle(path, h)
+	}
+	if cfg.WebUI != nil {
+		rpcMux.Handle("/", cfg.WebUI)
 	}
 
 	var rpcHandler http.Handler = http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

@@ -117,6 +117,33 @@ type MfaRepository interface {
 	ResetUserMFA(ctx context.Context, userID string) error
 }
 
+// ClientPairingRepository 定义一次性客户端配对码与客户端授权会话的持久化访问接口。
+type ClientPairingRepository interface {
+	// CreatePairingCode 写入一条新的一次性客户端配对码脱敏记录。
+	CreatePairingCode(ctx context.Context, code ClientPairingCode) error
+	// ListPairingCodesByUser 按创建时间倒序列出指定账号名下全部配对码记录。
+	ListPairingCodesByUser(ctx context.Context, userID string) ([]ClientPairingCode, error)
+	// RevokePairingCode 仅当配对码归属 userID 且尚未消费时标记吊销；不存在或不属于该用户返回 [ErrNotFound]。
+	RevokePairingCode(ctx context.Context, userID, linkID string, revokedAtMs int64) error
+	// ConsumePairingAndCreateGrant 在单事务内原子核销未过期、未消费、未吊销的一次性配对码，
+	// 同步创建 client_grants 记录与首条 scope=client 刷新令牌，并返回关联用户与新授权记录。
+	ConsumePairingAndCreateGrant(
+		ctx context.Context,
+		codeHash string,
+		nowMs int64,
+		grant ClientGrant,
+		refreshToken RefreshToken,
+	) (*User, *ClientGrant, error)
+	// GetClientGrantByID 按 ID 查询客户端授权记录；不存在时返回 [ErrNotFound]。
+	GetClientGrantByID(ctx context.Context, grantID string) (*ClientGrant, error)
+	// ListClientGrantsByUser 按创建时间倒序列出指定账号名下全部客户端授权记录。
+	ListClientGrantsByUser(ctx context.Context, userID string) ([]ClientGrant, error)
+	// RevokeClientGrant 在单事务内吊销归属 userID 的客户端授权并作废全部关联 Refresh Token。
+	RevokeClientGrant(ctx context.Context, userID, grantID string, revokedAtMs int64) error
+	// TouchClientGrantLastUsed 更新客户端授权最近活跃时间戳。
+	TouchClientGrantLastUsed(ctx context.Context, grantID string, usedAtMs int64) error
+}
+
 // Store 聚合 VerdorHub 全部持久化仓储能力与生命周期管理。
 type Store interface {
 	UserRepository
@@ -124,6 +151,7 @@ type Store interface {
 	RelayTokenRepository
 	NodeRepository
 	MfaRepository
+	ClientPairingRepository
 	// Driver 返回当前底层驱动名称（"sqlite" 或 "postgres"）。
 	Driver() string
 	// Close 优雅关闭底层数据库连接池。
