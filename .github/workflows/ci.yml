@@ -69,3 +69,75 @@ jobs:
             go doc "$pkg" >/dev/null
           done
           CGO_ENABLED=1 go test -race ./...
+
+  docker-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout VerdorHub
+        uses: actions/checkout@v4
+
+      - name: Set up Docker Buildx
+        uses: docker/setup-buildx-action@v3
+
+      - name: Build VerdorHub Docker image (local smoke, no push)
+        uses: docker/build-push-action@v6
+        with:
+          context: .
+          file: ./Dockerfile
+          platforms: linux/amd64
+          load: true
+          push: false
+          tags: verdor-hub:ci-smoke
+          cache-from: type=gha,scope=verdor-hub-docker
+          build-args: |
+            VERSION=0.0.0-ci
+            COMMIT=${{ github.sha }}
+
+      - name: Verify non-root UID, version output, and read-only /healthz
+        shell: bash
+        env:
+          EXP_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          UID_OUT="$(docker run --rm --entrypoint id verdor-hub:ci-smoke -u)"
+          if [ "${UID_OUT}" != "10001" ]; then
+            echo "::error::Expected UID 10001, got ${UID_OUT}" >&2
+            exit 1
+          fi
+
+          VER_OUT="$(docker run --rm verdor-hub:ci-smoke version)"
+          echo "${VER_OUT}"
+          if ! echo "${VER_OUT}" | grep -qF "0.0.0-ci"; then
+            echo "::error::Version output missing 0.0.0-ci: ${VER_OUT}" >&2
+            exit 1
+          fi
+
+          VOL_NAME="verdor-hub-ci-vol-${GITHUB_RUN_ID}"
+          CID=""
+          cleanup() {
+            if [ -n "${CID}" ]; then
+              docker rm -f "${CID}" >/dev/null 2>&1 || true
+            fi
+            docker volume rm -f "${VOL_NAME}" >/dev/null 2>&1 || true
+          }
+          trap cleanup EXIT
+
+          docker volume create "${VOL_NAME}" >/dev/null
+          CID="$(docker run -d \
+            --read-only \
+            --cap-drop=ALL \
+            --security-opt=no-new-privileges:true \
+            --tmpfs /tmp:size=16m,mode=1777 \
+            -v "${VOL_NAME}:/var/lib/verdor-hub" \
+            verdor-hub:ci-smoke serve)"
+
+          for _ in $(seq 1 20); do
+            if docker exec "${CID}" wget -q -O /dev/null http://127.0.0.1:8787/healthz; then
+              echo "VerdorHub container /healthz verified."
+              exit 0
+            fi
+            sleep 0.5
+          done
+          docker logs "${CID}" >&2 || true
+          echo "::error::VerdorHub container failed /healthz smoke check" >&2
+          exit 1

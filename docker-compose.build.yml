@@ -1,0 +1,21 @@
+# 本地源码构建覆盖文件：
+#   docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
+
+services:
+  verdor-hub:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERDOR_HUB_VERSION:-0.3.0-dev}
+        COMMIT: ${VERDOR_HUB_COMMIT:-dev}
+    image: ${VERDOR_HUB_IMAGE:-verdor-hub:local}
+
+  verdor-hub-postgres:
+    build:
+      context: .
+      dockerfile: Dockerfile
+      args:
+        VERSION: ${VERDOR_HUB_VERSION:-0.3.0-dev}
+        COMMIT: ${VERDOR_HUB_COMMIT:-dev}
+    image: ${VERDOR_HUB_IMAGE:-verdor-hub:local}

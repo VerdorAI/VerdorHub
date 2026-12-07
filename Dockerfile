@@ -1,18 +1,14 @@
 # syntax=docker/dockerfile:1
 
-# VerdorHub 纯 Go 零 CGO 多阶段生产镜像
+# VerdorHub 纯 Go 零 CGO 多架构生产镜像（无外部本地上下文依赖）
 #
-# 本地联调构建（利用 BuildKit 附加上下文解析 go.mod 中的本地 bamboo-base replace）：
-#   docker build \
-#     --build-context bamboo-base=../../bamboo-service/bamboo-base \
-#     --build-arg VERSION=0.1.0 \
-#     --build-arg COMMIT=$(git rev-parse --short HEAD) \
-#     -t verdor-hub:local .
+# 本地快速构建：
+#   docker build --build-arg VERSION=0.3.0-dev --build-arg COMMIT=$(git rev-parse --short HEAD) -t verdor-hub:local .
 
 FROM --platform=$BUILDPLATFORM golang:1.26-alpine AS builder
 
-ARG TARGETOS=linux
-ARG TARGETARCH=amd64
+ARG TARGETOS
+ARG TARGETARCH
 ARG VERSION=0.1.0-dev
 ARG COMMIT=dev
 
@@ -20,21 +16,27 @@ WORKDIR /workspace/VerdorAI/VerdorHub
 
 # 先挂载依赖描述，最大化 Docker 层缓存命中。
 COPY go.mod go.sum ./
-RUN --mount=type=bind,from=bamboo-base,target=/workspace/bamboo-service/bamboo-base,readonly \
-    --mount=type=cache,target=/go/pkg/mod \
-    go mod download
+RUN --mount=type=cache,target=/go/pkg/mod \
+    CGO_ENABLED=0 go mod download
 
 COPY . .
 
-RUN --mount=type=bind,from=bamboo-base,target=/workspace/bamboo-service/bamboo-base,readonly \
-    --mount=type=cache,target=/go/pkg/mod \
+RUN --mount=type=cache,target=/go/pkg/mod \
     --mount=type=cache,target=/root/.cache/go-build \
-    CGO_ENABLED=0 GOOS=${TARGETOS} GOARCH=${TARGETARCH} \
+    CGO_ENABLED=0 GOOS=${TARGETOS:-linux} GOARCH=${TARGETARCH:-amd64} \
     go build -trimpath \
       -ldflags="-s -w -X main.version=${VERSION} -X main.commit=${COMMIT}" \
       -o /out/verdor-hub ./cmd/verdor-hub
 
 FROM alpine:3.21 AS runtime
+
+LABEL org.opencontainers.image.title="VerdorHub" \
+      org.opencontainers.image.description="Zero-knowledge Relay & minimal account node center for Verdor (幽篁)" \
+      org.opencontainers.image.url="https://verdor.dev" \
+      org.opencontainers.image.source="https://github.com/VerdorAI/VerdorHub" \
+      org.opencontainers.image.documentation="https://github.com/VerdorAI/VerdorHub#readme" \
+      org.opencontainers.image.vendor="VerdorAI" \
+      org.opencontainers.image.licenses="MIT"
 
 RUN apk add --no-cache ca-certificates tzdata \
     && addgroup -g 10001 -S verdor \

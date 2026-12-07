@@ -1,22 +1,21 @@
-# VerdorHub 生产部署编排文件
+# VerdorHub 生产部署编排文件（默认直接拉取官方多架构镜像）
 #
 # 1. 默认模式（纯 Go SQLite WAL 零配置，推荐个人与私有团队）：
-#      docker compose up -d --build
+#      cp deploy/.env.example .env
+#      docker compose up -d
 #
-# 2. PostgreSQL 模式（面向公网多用户并发场景）：
-#      docker compose --profile postgres up -d --build verdor-hub-postgres postgres
+# 2. 切换 Docker Hub 源（在 .env 中设置 VERDOR_HUB_IMAGE=docker.io/<namespace>/verdor-hub:latest）：
+#      docker compose pull && docker compose up -d
+#
+# 3. PostgreSQL 模式（面向公网多用户并发场景）：
+#      docker compose --profile postgres up -d verdor-hub-postgres postgres
+#
+# 4. 开发者本地源码构建：
+#      docker compose -f docker-compose.yml -f docker-compose.build.yml up -d --build
 
 services:
   verdor-hub:
-    build:
-      context: .
-      dockerfile: Dockerfile
-      additional_contexts:
-        bamboo-base: ../../bamboo-service/bamboo-base
-      args:
-        VERSION: ${VERDOR_HUB_VERSION:-0.1.0}
-        COMMIT: ${VERDOR_HUB_COMMIT:-dev}
-    image: ${VERDOR_HUB_IMAGE:-verdor-hub:local}
+    image: ${VERDOR_HUB_IMAGE:-ghcr.io/verdorai/verdor-hub:latest}
     container_name: verdor-hub
     restart: unless-stopped
     read_only: true
@@ -32,6 +31,11 @@ services:
       VERDOR_HUB_LISTEN_ADDR: 0.0.0.0:8787
       VERDOR_HUB_STORAGE_DRIVER: sqlite
       VERDOR_HUB_REGISTRATION_MODE: ${VERDOR_HUB_REGISTRATION_MODE:-closed_single_owner}
+      VERDOR_HUB_MFA_REQUIRED: ${VERDOR_HUB_MFA_REQUIRED:-true}
+      VERDOR_HUB_WEBAUTHN_RP_ID: ${VERDOR_HUB_WEBAUTHN_RP_ID:-}
+      VERDOR_HUB_WEBAUTHN_RP_NAME: ${VERDOR_HUB_WEBAUTHN_RP_NAME:-VerdorHub}
+      VERDOR_HUB_WEBAUTHN_RP_ORIGINS: ${VERDOR_HUB_WEBAUTHN_RP_ORIGINS:-}
+      VERDOR_HUB_CORS_ALLOWED_ORIGINS: ${VERDOR_HUB_CORS_ALLOWED_ORIGINS:-}
       VERDOR_HUB_TRUSTED_PROXIES: ${VERDOR_HUB_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
       VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT: ${VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT:-16}
       VERDOR_HUB_MAX_FRAME_BYTES: ${VERDOR_HUB_MAX_FRAME_BYTES:-4194304}
@@ -68,15 +72,7 @@ services:
 
   verdor-hub-postgres:
     profiles: ["postgres"]
-    build:
-      context: .
-      dockerfile: Dockerfile
-      additional_contexts:
-        bamboo-base: ../../bamboo-service/bamboo-base
-      args:
-        VERSION: ${VERDOR_HUB_VERSION:-0.1.0}
-        COMMIT: ${VERDOR_HUB_COMMIT:-dev}
-    image: ${VERDOR_HUB_IMAGE:-verdor-hub:local}
+    image: ${VERDOR_HUB_IMAGE:-ghcr.io/verdorai/verdor-hub:latest}
     container_name: verdor-hub-postgres
     restart: unless-stopped
     read_only: true
@@ -95,6 +91,11 @@ services:
       VERDOR_HUB_STORAGE_DRIVER: postgres
       VERDOR_HUB_POSTGRES_DSN: postgres://${POSTGRES_USER:-verdor}:${POSTGRES_PASSWORD:-change-me-before-postgres-prod}@postgres:5432/${POSTGRES_DB:-verdor_hub}?sslmode=disable
       VERDOR_HUB_REGISTRATION_MODE: ${VERDOR_HUB_REGISTRATION_MODE:-open}
+      VERDOR_HUB_MFA_REQUIRED: ${VERDOR_HUB_MFA_REQUIRED:-true}
+      VERDOR_HUB_WEBAUTHN_RP_ID: ${VERDOR_HUB_WEBAUTHN_RP_ID:-}
+      VERDOR_HUB_WEBAUTHN_RP_NAME: ${VERDOR_HUB_WEBAUTHN_RP_NAME:-VerdorHub}
+      VERDOR_HUB_WEBAUTHN_RP_ORIGINS: ${VERDOR_HUB_WEBAUTHN_RP_ORIGINS:-}
+      VERDOR_HUB_CORS_ALLOWED_ORIGINS: ${VERDOR_HUB_CORS_ALLOWED_ORIGINS:-}
       VERDOR_HUB_TRUSTED_PROXIES: ${VERDOR_HUB_TRUSTED_PROXIES:-127.0.0.1/32,::1/128}
       VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT: ${VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT:-16}
       VERDOR_HUB_MAX_FRAME_BYTES: ${VERDOR_HUB_MAX_FRAME_BYTES:-4194304}

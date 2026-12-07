@@ -1,5 +1,6 @@
 .git
 .gitignore
+.github/
 .env
 .env.*
 *.sqlite
@@ -8,7 +9,12 @@
 *.sqlite3-shm
 *.db
 bin/
+dist-release/
 verdor-hub
+deploy/
+proto/
+*.md
+docker-compose*.yml
 .DS_Store
 .idea/
 .vscode/
