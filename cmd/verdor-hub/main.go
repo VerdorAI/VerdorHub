@@ -52,6 +52,8 @@ func run(args []string, stdin io.Reader, stdout, stderr io.Writer) int {
 		return runToken(args[1:], stdout, stderr)
 	case "node":
 		return runNode(args[1:], stdout, stderr)
+	case "mfa":
+		return runMFA(args[1:], stdout, stderr)
 	case "version", "-v", "--version":
 		_, _ = fmt.Fprintf(stdout, "verdor-hub %s (commit %s, %s %s/%s)\n", version, commit, runtime.Version(), runtime.GOOS, runtime.GOARCH)
 		return 0
@@ -76,6 +78,7 @@ Commands:
   init-owner    Initialize the single owner account
   token         Manage vhub_ Relay center tokens (create | list | revoke)
   node          Inspect or unbind registered Daemon nodes (list | remove)
+  mfa           Inspect or emergency-reset account MFA factors (status | reset)
   version       Print version information`)
 }
 
@@ -449,6 +452,134 @@ func runNodeRemove(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	_, _ = fmt.Fprintf(stdout, "Node removed: %s\n", strings.TrimSpace(*daemonID))
+	return 0
+}
+
+func runMFA(args []string, stdout, stderr io.Writer) int {
+	if len(args) == 0 {
+		_, _ = fmt.Fprintln(stderr, "usage: verdor-hub mfa <status|reset> [flags]")
+		return 2
+	}
+	switch args[0] {
+	case "status":
+		return runMFAStatus(args[1:], stdout, stderr)
+	case "reset":
+		return runMFAReset(args[1:], stdout, stderr)
+	default:
+		_, _ = fmt.Fprintf(stderr, "unknown mfa subcommand %q (expected status|reset)\n", args[0])
+		return 2
+	}
+}
+
+func runMFAStatus(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("mfa status", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", "", "Path to JSON config file")
+	dataDir := fs.String("data-dir", "", "Override data directory path")
+	username := fs.String("username", "", "Target account username")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*username) == "" {
+		_, _ = fmt.Fprintln(stderr, "error: --username is required")
+		return 2
+	}
+
+	cfg, store, err := openConfigAndStore(*cfgPath, *dataDir)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	user, err := store.GetUserByUsername(ctx, contracts.NormalizeUsername(*username))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "lookup user %q failed: %v\n", *username, err)
+		return 1
+	}
+
+	totpState := "disabled"
+	if factor, err := store.GetTotpFactor(ctx, user.ID); err == nil {
+		if factor.Enabled {
+			totpState = "enabled"
+		} else {
+			totpState = "pending"
+		}
+	} else if !errors.Is(err, contracts.ErrNotFound) {
+		_, _ = fmt.Fprintf(stderr, "query totp status failed: %v\n", err)
+		return 1
+	}
+
+	passkeys, err := store.ListPasskeysByUser(ctx, user.ID)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "list passkeys failed: %v\n", err)
+		return 1
+	}
+	remainingRecovery, err := store.CountUnusedRecoveryCodes(ctx, user.ID)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "count recovery codes failed: %v\n", err)
+		return 1
+	}
+
+	policy := contracts.MfaPolicyOptional
+	if cfg.Auth.MfaRequired {
+		policy = contracts.MfaPolicyRequired
+	}
+
+	_, _ = fmt.Fprintf(stdout, "username: %s\nmfa_policy: %s\ntotp: %s\npasskeys: %d\nrecovery_codes_remaining: %d\n",
+		user.Username, policy, totpState, len(passkeys), remainingRecovery)
+	return 0
+}
+
+func runMFAReset(args []string, stdout, stderr io.Writer) int {
+	fs := flag.NewFlagSet("mfa reset", flag.ContinueOnError)
+	fs.SetOutput(stderr)
+	cfgPath := fs.String("config", "", "Path to JSON config file")
+	dataDir := fs.String("data-dir", "", "Override data directory path")
+	username := fs.String("username", "", "Target account username")
+	if err := fs.Parse(args); err != nil {
+		if errors.Is(err, flag.ErrHelp) {
+			return 0
+		}
+		return 2
+	}
+	if strings.TrimSpace(*username) == "" {
+		_, _ = fmt.Fprintln(stderr, "error: --username is required")
+		return 2
+	}
+
+	_, store, err := openConfigAndStore(*cfgPath, *dataDir)
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "%v\n", err)
+		return 1
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 15*time.Second)
+	defer cancel()
+
+	user, err := store.GetUserByUsername(ctx, contracts.NormalizeUsername(*username))
+	if err != nil {
+		_, _ = fmt.Fprintf(stderr, "lookup user %q failed: %v\n", *username, err)
+		return 1
+	}
+
+	if err := store.ResetUserMFA(ctx, user.ID); err != nil {
+		_, _ = fmt.Fprintf(stderr, "reset user mfa failed: %v\n", err)
+		return 1
+	}
+	if err := store.RevokeAllUserRefreshTokens(ctx, user.ID, time.Now().UTC().UnixMilli()); err != nil {
+		_, _ = fmt.Fprintf(stderr, "revoke user refresh tokens failed: %v\n", err)
+		return 1
+	}
+
+	_, _ = fmt.Fprintf(stdout, "MFA reset completed: username=%s\n", user.Username)
 	return 0
 }
 

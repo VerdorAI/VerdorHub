@@ -162,3 +162,18 @@ func (s *DBStore) RevokeAllUserRefreshTokens(ctx context.Context, userID string,
 		).Error
 	})
 }
+
+// CountRefreshTokensByUser 统计指定账号名下（或 userID 为空时全表）的刷新令牌记录总数。
+func (s *DBStore) CountRefreshTokensByUser(ctx context.Context, userID string) (int64, error) {
+	var count int64
+	var row *sql.Row
+	if strings.TrimSpace(userID) == "" {
+		row = s.db.WithContext(ctx).Raw(`SELECT COUNT(1) FROM refresh_tokens`).Row()
+	} else {
+		row = s.db.WithContext(ctx).Raw(`SELECT COUNT(1) FROM refresh_tokens WHERE user_id = ?`, userID).Row()
+	}
+	if err := row.Scan(&count); err != nil {
+		return 0, err
+	}
+	return count, nil
+}

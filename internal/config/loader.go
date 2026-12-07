@@ -133,6 +133,9 @@ func applyEnvOverrides(cfg *Config) error {
 	if v := strings.TrimSpace(os.Getenv("VERDOR_HUB_REGISTRATION_MODE")); v != "" {
 		cfg.Auth.RegistrationMode = contracts.RegistrationMode(v)
 	}
+	if err := overrideBoolEnv("VERDOR_HUB_MFA_REQUIRED", &cfg.Auth.MfaRequired); err != nil {
+		return err
+	}
 	if v := strings.TrimSpace(os.Getenv("VERDOR_HUB_JWT_SECRET")); v != "" {
 		cfg.Auth.JWTSecret = v
 	}
@@ -145,15 +148,20 @@ func applyEnvOverrides(cfg *Config) error {
 	if v := os.Getenv("VERDOR_HUB_OWNER_PASSWORD"); v != "" {
 		cfg.Auth.BootstrapOwnerPass = v
 	}
+	if v := strings.TrimSpace(os.Getenv("VERDOR_HUB_WEBAUTHN_RP_ID")); v != "" {
+		cfg.WebAuthn.RPID = v
+	}
+	if v := strings.TrimSpace(os.Getenv("VERDOR_HUB_WEBAUTHN_RP_NAME")); v != "" {
+		cfg.WebAuthn.RPName = v
+	}
+	if v := strings.TrimSpace(os.Getenv("VERDOR_HUB_WEBAUTHN_RP_ORIGINS")); v != "" {
+		cfg.WebAuthn.RPOrigins = parseCSV(v)
+	}
 	if v := strings.TrimSpace(os.Getenv("VERDOR_HUB_TRUSTED_PROXIES")); v != "" {
-		parts := strings.Split(v, ",")
-		proxies := make([]string, 0, len(parts))
-		for _, p := range parts {
-			if trimmed := strings.TrimSpace(p); trimmed != "" {
-				proxies = append(proxies, trimmed)
-			}
-		}
-		cfg.Security.TrustedProxies = proxies
+		cfg.Security.TrustedProxies = parseCSV(v)
+	}
+	if v := strings.TrimSpace(os.Getenv("VERDOR_HUB_CORS_ALLOWED_ORIGINS")); v != "" {
+		cfg.Security.CORSAllowedOrigins = parseCSV(v)
 	}
 	if err := overrideIntEnv("VERDOR_HUB_MAX_TUNNELS_PER_ACCOUNT", &cfg.Relay.MaxTunnelsPerAccount); err != nil {
 		return err
@@ -194,4 +202,28 @@ func overrideInt64Env(key string, target *int64) error {
 	}
 	*target = val
 	return nil
+}
+
+func overrideBoolEnv(key string, target *bool) error {
+	raw := strings.TrimSpace(os.Getenv(key))
+	if raw == "" {
+		return nil
+	}
+	val, err := strconv.ParseBool(raw)
+	if err != nil {
+		return fmt.Errorf("%w: invalid boolean env %s: %v", contracts.ErrConfigInvalid, key, err)
+	}
+	*target = val
+	return nil
+}
+
+func parseCSV(raw string) []string {
+	parts := strings.Split(raw, ",")
+	out := make([]string, 0, len(parts))
+	for _, p := range parts {
+		if trimmed := strings.TrimSpace(p); trimmed != "" {
+			out = append(out, trimmed)
+		}
+	}
+	return out
 }

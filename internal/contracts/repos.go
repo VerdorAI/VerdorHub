@@ -67,12 +67,63 @@ type NodeRepository interface {
 	UpdateNodeLastSeen(ctx context.Context, userID, daemonID string, lastSeenAtMs int64) error
 }
 
+// MfaRepository 定义 TOTP、WebAuthn Passkey 与一次性恢复码的持久化访问接口。
+type MfaRepository interface {
+	// UpsertTotpFactor 写入或覆盖指定账号尚未启用的加密 TOTP 种子；若账号已启用 TOTP 则返回 [ErrConflict]。
+	UpsertTotpFactor(ctx context.Context, factor UserTotpFactor) error
+	// GetTotpFactor 查询指定账号的 TOTP 因子；不存在时返回 [ErrNotFound]。
+	GetTotpFactor(ctx context.Context, userID string) (*UserTotpFactor, error)
+	// EnableTotpFactor 在单事务中校验 pending 种子 secret_nonce 一致性（及可选的零活跃因子前提）后原子启用 TOTP。
+	// 当 requireNoActiveFactors 为 true 且账号已存在任意活跃因子（已启用 TOTP 或任意 Passkey）时返回 [ErrForbidden]；
+	// 当因子不存在返回 [ErrNotFound]，已启用（非 requireNoActiveFactors）返回 [ErrConflict]，
+	// 若 pending 种子已被并发替换（secret_nonce 不匹配）返回 [ErrFailedPrecondition]。
+	EnableTotpFactor(ctx context.Context, userID string, expectedNonce []byte, verifiedAtMs, lastUsedStep int64, requireNoActiveFactors bool) error
+	// AdvanceTotpLastUsedStep 在因子已启用且 step > last_used_step 时原子推进步长；
+	// 因子不存在返回 [ErrNotFound]，步长未前进（同窗口重放）返回 [ErrMfaCodeInvalid]。
+	AdvanceTotpLastUsedStep(ctx context.Context, userID string, step int64) error
+	// DisableTotpFactor 在单事务中按 user_id 串行校验剩余活跃因子数并删除 TOTP：
+	// 当 mfaRequired 为 true 且移除后无其它活跃因子时返回 [ErrLastMfaFactor]；
+	// 当 mfaRequired 为 false 且移除后活跃因子数归 0 时，在同一事务内清空全部历史恢复码。
+	DisableTotpFactor(ctx context.Context, userID string, mfaRequired bool) error
+	// DeleteTotpFactor 幂等删除指定账号的 TOTP 因子。
+	DeleteTotpFactor(ctx context.Context, userID string) error
+
+	// CreatePasskey 持久化新注册的 WebAuthn Passkey；credential_id 冲突时返回 [ErrConflict]。
+	CreatePasskey(ctx context.Context, passkey UserPasskey) error
+	// CreatePasskeyIfNoActiveMfa 在单事务中确认账号当前无任何活跃 MFA 因子（TOTP 未启用且 Passkey 数为 0）后写入首个 Passkey；
+	// 若已存在任意活跃因子则返回 [ErrForbidden]，credential_id 冲突时返回 [ErrConflict]。
+	CreatePasskeyIfNoActiveMfa(ctx context.Context, passkey UserPasskey) error
+	// ListPasskeysByUser 按创建时间正序列出指定账号名下全部 Passkey。
+	ListPasskeysByUser(ctx context.Context, userID string) ([]UserPasskey, error)
+	// UpdatePasskeyUsage 单调更新指定 Passkey 的签名计数、备份状态与最近使用时间；
+	// 检测到 sign_count 倒退或非零计数停滞时拒绝更新并返回 [ErrUnauthorized]。
+	UpdatePasskeyUsage(ctx context.Context, passkeyID string, signCount uint32, backupState bool, lastUsedAtMs int64) error
+	// DeletePasskeyFactor 在单事务中按 user_id 串行校验归属与剩余活跃因子数并删除 Passkey：
+	// 不存在或不属于该用户返回 [ErrNotFound]；当 mfaRequired 为 true 且移除后无其它活跃因子时返回 [ErrLastMfaFactor]；
+	// 当 mfaRequired 为 false 且移除后活跃因子数归 0 时，在同一事务内清空全部历史恢复码。
+	DeletePasskeyFactor(ctx context.Context, userID, passkeyID string, mfaRequired bool) error
+	// DeletePasskey 仅当 Passkey 归属 userID 时删除；不存在或不属于该用户返回 [ErrNotFound]。
+	DeletePasskey(ctx context.Context, userID, passkeyID string) error
+
+	// ReplaceRecoveryCodes 在单事务中清空账号旧恢复码并写入新签发的一批恢复码哈希。
+	ReplaceRecoveryCodes(ctx context.Context, userID string, codes []UserRecoveryCode) error
+	// ConsumeRecoveryCode 原子消费指定账号匹配的未使用恢复码（写入 used_at）；
+	// 无匹配或已使用时返回 [ErrMfaCodeInvalid]。
+	ConsumeRecoveryCode(ctx context.Context, userID, codeHash string, usedAtMs int64) error
+	// CountUnusedRecoveryCodes 统计指定账号当前剩余未使用的恢复码数量。
+	CountUnusedRecoveryCodes(ctx context.Context, userID string) (int32, error)
+
+	// ResetUserMFA 在单事务中清空指定账号的全部 TOTP、Passkey 与恢复码（供应急 CLI 使用）。
+	ResetUserMFA(ctx context.Context, userID string) error
+}
+
 // Store 聚合 VerdorHub 全部持久化仓储能力与生命周期管理。
 type Store interface {
 	UserRepository
 	RefreshTokenRepository
 	RelayTokenRepository
 	NodeRepository
+	MfaRepository
 	// Driver 返回当前底层驱动名称（"sqlite" 或 "postgres"）。
 	Driver() string
 	// Close 优雅关闭底层数据库连接池。

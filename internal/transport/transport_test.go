@@ -32,6 +32,7 @@ import (
 func TestHealthzAndConnectRPCAuthAndIsolation(t *testing.T) {
 	env := newTransportTestEnv(t, func(cfg *config.Config) {
 		cfg.Auth.RegistrationMode = contracts.RegistrationModeOpen
+		cfg.Auth.MfaRequired = false
 	})
 	defer env.close()
 
@@ -339,18 +340,34 @@ func newTransportTestEnv(t *testing.T, mutate func(*config.Config)) *transportTe
 	if err != nil {
 		t.Fatalf("storage.Open failed: %v", err)
 	}
-	signer, err := auth.NewJWTSigner([]byte(strings.Repeat("t", 32)), cfg.AccessTokenTTL())
+	secret := []byte(strings.Repeat("t", 32))
+	signer, err := auth.NewJWTSigner(secret, cfg.AccessTokenTTL())
 	if err != nil {
 		_ = store.Close()
 		t.Fatalf("NewJWTSigner failed: %v", err)
+	}
+	totpCipher, err := auth.NewTOTPCipher(secret)
+	if err != nil {
+		_ = store.Close()
+		t.Fatalf("NewTOTPCipher failed: %v", err)
+	}
+	passkeyProvider, err := auth.NewPasskeyProvider(cfg.WebAuthn)
+	if err != nil {
+		_ = store.Close()
+		t.Fatalf("NewPasskeyProvider failed: %v", err)
 	}
 
 	authSvc := auth.NewService(auth.ServiceConfig{
 		Users:            store,
 		RefreshTokens:    store,
+		MFA:              store,
 		Signer:           signer,
+		TOTPCipher:       totpCipher,
+		Passkey:          passkeyProvider,
 		RegistrationMode: cfg.Auth.RegistrationMode,
+		MfaRequired:      cfg.Auth.MfaRequired,
 		RefreshTokenTTL:  cfg.RefreshTokenTTL(),
+		TOTPIssuer:       cfg.WebAuthn.RPName,
 		HubVersion:       cfg.Server.Version,
 	})
 	broker := relay.NewTicketBroker(relay.BrokerConfig{
@@ -377,6 +394,7 @@ func newTransportTestEnv(t *testing.T, mutate func(*config.Config)) *transportTe
 		Config:     cfg,
 		Signer:     signer,
 		Auth:       authSvc,
+		MFA:        authSvc,
 		Tokens:     tokenSvc,
 		Directory:  dirSvc,
 		ControlHub: controlHub,

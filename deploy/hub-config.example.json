@@ -1,0 +1,11 @@
+{
+  "_notes": [
+    "用法：独立部署 VerdorDesktop/dist/renderer/ 时，将本文件复制为 dist/renderer/hub-config.json（同域合并部署时可直接省略，或保留 defaultHubUrl 为空字符串）。",
+    "defaultHubUrl：默认预填的 VerdorHub 地址（如 https://hub.example.com）；留空表示由用户手动输入或按当前同源地址推断。",
+    "allowCustomHubUrl：是否允许用户在界面自由修改 Hub 地址；设为 false 可锁定单租户专属入口。",
+    "安全警告：hub-config.json 会作为纯静态资源对公网公开下发，严禁在其中写入 vhub_ 中继令牌、管理员密码、JWT 密钥或任何节点私钥！",
+    "缓存建议：请在反代/CDN 为 /hub-config.json 与 /index.html 配置 Cache-Control: no-store，以便修改 Hub 地址后即时生效。"
+  ],
+  "defaultHubUrl": "https://hub.example.com",
+  "allowCustomHubUrl": true
+}

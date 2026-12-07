@@ -1,4 +1,13 @@
-# Nginx 反向代理参考配置（Nginx 1.25+；支持 HTTPS 443 单端口承载 gRPC HTTP/2 + Connect + WSS 盲转发）
+# Nginx 反向代理参考配置（纯 VerdorHub 后端，Nginx 1.25+）
+# 支持 HTTPS 443 单端口同时承载：
+#   - 原生 HTTP/2 gRPC（VerdorCLI / Electron 桌面端）
+#   - Connect-Web JSON 与 CORS 预检（独立域名跨域托管 Web SPA，如 app.example.com / Cloudflare Pages）
+#   - 零知识中继 WebSocket 长连接（/bridge/v1/relay/*）
+#
+# 若用于「独立域名跨域托管」模式，请务必在 VerdorHub 配置：
+#   VERDOR_HUB_CORS_ALLOWED_ORIGINS=https://app.example.com
+#   VERDOR_HUB_WEBAUTHN_RP_ID=example.com
+#   VERDOR_HUB_WEBAUTHN_RP_ORIGINS=https://app.example.com,https://hub.example.com
 # 将 hub.example.com 与证书路径替换为你的实际环境。
 
 upstream verdor_hub_backend {
@@ -20,6 +29,7 @@ server {
     location = /healthz {
         proxy_pass http://verdor_hub_backend;
         proxy_http_version 1.1;
+        proxy_set_header Connection "";
     }
 
     # 2. 零知识中继 WebSocket 通道（控制面与 1:1 盲转发数据面）
@@ -38,9 +48,26 @@ server {
         proxy_send_timeout 3600s;
     }
 
-    # 3. verdor.hub.v1 原生 gRPC（Rust VerdorCLI / 移动端直连 HTTP/2）
-    # 若同时需要浏览器 Connect-Web HTTP/1.1 JSON 请求，可将此块改为按 $content_type 分流或使用 Caddy h2c。
+    # 3. verdor.hub.v1 多协议 RPC 分流：
+    #    - application/grpc*（VerdorCLI / Electron 原生 HTTP/2 gRPC）→ @verdor_hub_grpc (grpc_pass)
+    #    - Connect-Web JSON / OPTIONS 预检（纯 Web SPA）→ HTTP/1.1 proxy_pass（由 Hub 内置 h2c + CORS 中间件处理）
     location /verdor.hub.v1. {
+        error_page 418 = @verdor_hub_grpc;
+        if ($http_content_type ~* "^application/grpc($|[+;])") {
+            return 418;
+        }
+
+        proxy_pass http://verdor_hub_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    location @verdor_hub_grpc {
         grpc_pass grpc://verdor_hub_backend;
         grpc_set_header Host $host;
         grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;

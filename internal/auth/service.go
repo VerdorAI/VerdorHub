@@ -29,33 +29,50 @@ const (
 	RefreshTokenRandomSize = 32 // Refresh Token 随机熵字节数
 )
 
-// 编译期验证 Service 完整实现 contracts.AuthService 契约。
-var _ contracts.AuthService = (*Service)(nil)
+// 编译期验证 Service 完整实现 contracts.AuthService 与 contracts.MfaService 契约。
+var (
+	_ contracts.AuthService = (*Service)(nil)
+	_ contracts.MfaService  = (*Service)(nil)
+)
 
-// ServiceConfig 描述构造认证业务服务 [Service] 所需的全部依赖与策略参数。
+// ServiceConfig 描述构造认证与 MFA 业务服务 [Service] 所需的全部依赖与策略参数。
 type ServiceConfig struct {
 	Users            contracts.UserRepository         // 账号持久化仓储
 	RefreshTokens    contracts.RefreshTokenRepository // 刷新令牌持久化仓储
-	Signer           contracts.TokenSigner            // JWT Access Token 签发校验器
+	MFA              contracts.MfaRepository          // MFA 因子与恢复码持久化仓储
+	Signer           contracts.TokenSigner            // JWT 签发与校验器
+	TOTPCipher       *TOTPCipher                      // TOTP 种子 AES-256-GCM 加密器
+	Passkey          *PasskeyProvider                 // 可选 WebAuthn Passkey 提供器
 	RegistrationMode contracts.RegistrationMode       // 实例注册策略（默认 closed_single_owner）
+	MfaRequired      bool                             // 是否强制开启二次验证
 	RefreshTokenTTL  time.Duration                    // Refresh Token 绝对有效期（默认 30 天）
+	MfaVerifyTTL     time.Duration                    // mfa_verify 临时票据有效期（默认 5 分钟）
+	MfaEnrollTTL     time.Duration                    // mfa_enroll 临时票据有效期（默认 10 分钟）
+	TOTPIssuer       string                           // TOTP 二维码发行方名称（默认 VerdorHub）
 	HubVersion       string                           // Hub 实例版本号
 	Now              func() time.Time                 // 可选时钟函数（默认 time.Now）
 }
 
-// Service 实现账号策略查询、初始化主账号、注册、登录、刷新令牌轮换、登出与改密核心逻辑。
+// Service 实现账号策略查询、初始化主账号、注册、登录（含 MFA 状态机）、刷新令牌轮换、登出、改密与全套 MFA 业务。
 type Service struct {
 	users            contracts.UserRepository
 	refreshTokens    contracts.RefreshTokenRepository
+	mfa              contracts.MfaRepository
 	signer           contracts.TokenSigner
+	totpCipher       *TOTPCipher
+	passkey          *PasskeyProvider
 	registrationMode contracts.RegistrationMode
+	mfaRequired      bool
 	refreshTokenTTL  time.Duration
+	mfaVerifyTTL     time.Duration
+	mfaEnrollTTL     time.Duration
+	totpIssuer       string
 	hubVersion       string
 	now              func() time.Time
 	initMu           sync.Mutex
 }
 
-// NewService 根据给定配置构造认证业务服务实例。
+// NewService 根据给定配置构造认证与 MFA 业务服务实例。
 func NewService(cfg ServiceConfig) *Service {
 	mode := cfg.RegistrationMode
 	if !mode.Valid() {
@@ -64,6 +81,18 @@ func NewService(cfg ServiceConfig) *Service {
 	refreshTTL := cfg.RefreshTokenTTL
 	if refreshTTL <= 0 {
 		refreshTTL = config.DefaultRefreshTokenTTL
+	}
+	mfaVerifyTTL := cfg.MfaVerifyTTL
+	if mfaVerifyTTL <= 0 {
+		mfaVerifyTTL = config.DefaultMfaVerifyTTL
+	}
+	mfaEnrollTTL := cfg.MfaEnrollTTL
+	if mfaEnrollTTL <= 0 {
+		mfaEnrollTTL = config.DefaultMfaEnrollTTL
+	}
+	totpIssuer := strings.TrimSpace(cfg.TOTPIssuer)
+	if totpIssuer == "" {
+		totpIssuer = DefaultTOTPIssuer
 	}
 	hubVersion := strings.TrimSpace(cfg.HubVersion)
 	if hubVersion == "" {
@@ -77,15 +106,22 @@ func NewService(cfg ServiceConfig) *Service {
 	return &Service{
 		users:            cfg.Users,
 		refreshTokens:    cfg.RefreshTokens,
+		mfa:              cfg.MFA,
 		signer:           cfg.Signer,
+		totpCipher:       cfg.TOTPCipher,
+		passkey:          cfg.Passkey,
 		registrationMode: mode,
+		mfaRequired:      cfg.MfaRequired,
 		refreshTokenTTL:  refreshTTL,
+		mfaVerifyTTL:     mfaVerifyTTL,
+		mfaEnrollTTL:     mfaEnrollTTL,
+		totpIssuer:       totpIssuer,
 		hubVersion:       hubVersion,
 		now:              nowFn,
 	}
 }
 
-// GetServerPolicy 返回当前实例的注册模式、主账号是否已初始化及服务版本号。
+// GetServerPolicy 返回当前实例的注册模式、主账号是否已初始化、MFA 策略、Passkey 开关及服务版本号。
 func (s *Service) GetServerPolicy(ctx context.Context) (contracts.ServerPolicy, error) {
 	count, err := s.users.CountUsers(ctx)
 	if err != nil {
@@ -95,6 +131,9 @@ func (s *Service) GetServerPolicy(ctx context.Context) (contracts.ServerPolicy, 
 		RegistrationMode: s.registrationMode,
 		OwnerInitialized: count > 0,
 		HubVersion:       s.hubVersion,
+		MfaPolicy:        s.mfaPolicy(),
+		PasskeyEnabled:   s.passkeyEnabled(),
+		WebAuthnRPID:     s.webAuthnRPID(),
 	}, nil
 }
 
@@ -140,21 +179,24 @@ func (s *Service) InitOwner(ctx context.Context, username, password string) (con
 	return user, nil
 }
 
-// Register 在开放注册模式下创建普通账号（user 角色）并直接签发双令牌。
+// Register 在开放注册模式下创建普通账号（user 角色）。
 //
-// 当实例处于非开放注册模式时返回 [contracts.ErrRegistrationClosed]。
-func (s *Service) Register(ctx context.Context, username, password string) (contracts.AuthTokenPair, error) {
+// 当实例处于非开放注册模式时返回 [contracts.ErrRegistrationClosed]；
+// 当实例开启强制 MFA（mfa_required=true）时仅落库账号而不签发任何会话令牌也不写入 refresh_tokens，
+// 返回 (nil, nil)，要求新账号随后调用 Login 进入 mfa_setup_required 绑定流；
+// 当 mfa_required=false 时直接签发正式双令牌。
+func (s *Service) Register(ctx context.Context, username, password string) (*contracts.AuthTokenPair, error) {
 	if s.registrationMode != contracts.RegistrationModeOpen {
-		return contracts.AuthTokenPair{}, contracts.ErrRegistrationClosed
+		return nil, contracts.ErrRegistrationClosed
 	}
 
 	normalized, err := validateUsername(username)
 	if err != nil {
-		return contracts.AuthTokenPair{}, err
+		return nil, err
 	}
 	passwordHash, err := HashPassword(password)
 	if err != nil {
-		return contracts.AuthTokenPair{}, err
+		return nil, err
 	}
 
 	nowMs := s.now().UTC().UnixMilli()
@@ -168,41 +210,89 @@ func (s *Service) Register(ctx context.Context, username, password string) (cont
 		UpdatedAtMs:  nowMs,
 	}
 	if err := s.users.CreateUser(ctx, user); err != nil {
-		return contracts.AuthTokenPair{}, err
+		return nil, err
 	}
 
-	return s.issueTokenPair(ctx, user, uuid.NewString())
+	if s.mfaRequired {
+		return nil, nil
+	}
+
+	pair, err := s.issueTokenPair(ctx, user, uuid.NewString())
+	if err != nil {
+		return nil, err
+	}
+	return &pair, nil
 }
 
-// Login 核验用户名与密码并签发新的 Access Token 与 Refresh Token 双令牌。
+// Login 核验用户名与密码，依据实例 MFA 策略与账号已绑定因子决定直接放行或签发受限 MFA 票据。
 //
 // 查询不到用户时仍执行一次同等参数的虚拟 Argon2id 校验以缓解时序侧信道；
 // 认证失败统一返回 [contracts.ErrUnauthorized]，已禁用账号返回 [contracts.ErrPermissionDenied]。
-func (s *Service) Login(ctx context.Context, username, password string) (contracts.AuthTokenPair, error) {
+func (s *Service) Login(ctx context.Context, username, password string) (contracts.LoginResult, error) {
 	normalized := contracts.NormalizeUsername(username)
 	if normalized == "" || password == "" {
 		_, _ = VerifyPassword(dummyPasswordHash, password)
-		return contracts.AuthTokenPair{}, contracts.ErrUnauthorized
+		return contracts.LoginResult{}, contracts.ErrUnauthorized
 	}
 
 	user, err := s.users.GetUserByUsername(ctx, normalized)
 	if err != nil {
 		if errors.Is(err, contracts.ErrNotFound) {
 			_, _ = VerifyPassword(dummyPasswordHash, password)
-			return contracts.AuthTokenPair{}, contracts.ErrUnauthorized
+			return contracts.LoginResult{}, contracts.ErrUnauthorized
 		}
-		return contracts.AuthTokenPair{}, err
+		return contracts.LoginResult{}, err
 	}
 
 	matched, verifyErr := VerifyPassword(user.PasswordHash, password)
 	if verifyErr != nil || !matched {
-		return contracts.AuthTokenPair{}, contracts.ErrUnauthorized
+		return contracts.LoginResult{}, contracts.ErrUnauthorized
 	}
 	if user.Disabled {
-		return contracts.AuthTokenPair{}, contracts.ErrPermissionDenied
+		return contracts.LoginResult{}, contracts.ErrPermissionDenied
 	}
 
-	return s.issueTokenPair(ctx, *user, uuid.NewString())
+	state, err := s.loadUserMfaSummary(ctx, user.ID)
+	if err != nil {
+		return contracts.LoginResult{}, err
+	}
+
+	// 已绑定任一活跃 MFA 因子（TOTP 或 Passkey）：绝不直发正式会话，强制进入 mfa_verify 二步验证。
+	if state.hasActiveFactor() {
+		mfaToken, mfaExpMs, err := s.signer.SignScopedToken(*user, contracts.TokenScopeMfaVerify, s.mfaVerifyTTL)
+		if err != nil {
+			return contracts.LoginResult{}, err
+		}
+		return contracts.LoginResult{
+			MfaRequired:      true,
+			MfaSetupRequired: false,
+			MfaToken:         mfaToken,
+			MfaExpiresMs:     mfaExpMs,
+			AvailableMethods: s.availableVerifyMethods(state),
+		}, nil
+	}
+
+	// 尚未绑定 MFA 且实例开启强制 MFA 策略：签发受限 mfa_enroll 票据，引导首次绑定。
+	if s.mfaRequired {
+		mfaToken, mfaExpMs, err := s.signer.SignScopedToken(*user, contracts.TokenScopeMfaEnroll, s.mfaEnrollTTL)
+		if err != nil {
+			return contracts.LoginResult{}, err
+		}
+		return contracts.LoginResult{
+			MfaRequired:      false,
+			MfaSetupRequired: true,
+			MfaToken:         mfaToken,
+			MfaExpiresMs:     mfaExpMs,
+			AvailableMethods: s.availableEnrollMethods(),
+		}, nil
+	}
+
+	// 非强制 MFA 且未绑定因子：直接放行签发正式双令牌。
+	pair, err := s.issueTokenPair(ctx, *user, uuid.NewString())
+	if err != nil {
+		return contracts.LoginResult{}, err
+	}
+	return contracts.LoginResult{Tokens: &pair}, nil
 }
 
 // RefreshToken 执行单次原子刷新令牌轮换并签发新双令牌。
@@ -333,6 +423,24 @@ func (s *Service) ChangePassword(ctx context.Context, userID, currentPassword, n
 // ==============================
 // 私有校验、令牌生成与签发助手
 // ==============================
+
+func (s *Service) mfaPolicy() contracts.MfaPolicy {
+	if s.mfaRequired {
+		return contracts.MfaPolicyRequired
+	}
+	return contracts.MfaPolicyOptional
+}
+
+func (s *Service) passkeyEnabled() bool {
+	return s.passkey != nil && s.passkey.Enabled()
+}
+
+func (s *Service) webAuthnRPID() string {
+	if !s.passkeyEnabled() {
+		return ""
+	}
+	return s.passkey.RPID()
+}
 
 func (s *Service) issueTokenPair(ctx context.Context, user contracts.User, familyID string) (contracts.AuthTokenPair, error) {
 	accessToken, accessExpiresMs, err := s.signer.SignAccessToken(user)

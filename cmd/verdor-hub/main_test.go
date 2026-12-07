@@ -195,6 +195,143 @@ func TestCLIInitOwnerTokenAndNodeSubcommands(t *testing.T) {
 	}
 }
 
+func TestCLIMFAStatusAndReset(t *testing.T) {
+	dataDir := filepath.Join(t.TempDir(), "hub-cli-mfa")
+
+	var stdout, stderr bytes.Buffer
+	if code := run(
+		[]string{"init-owner", "--data-dir", dataDir, "--username", "admin", "--password-stdin"},
+		strings.NewReader("OwnerMfaCliSecret1!\n"),
+		&stdout,
+		&stderr,
+	); code != 0 {
+		t.Fatalf("init-owner failed: code=%d stderr=%q", code, stderr.String())
+	}
+
+	// 写入已启用的 TOTP、1 把 Passkey、2 组恢复码与 1 条 Refresh Token。
+	secretMarker := "DO-NOT-PRINT-SECRET-CIPHERTEXT"
+	store, err := storage.Open(config.StorageConfig{
+		Driver:     storage.DriverSQLite,
+		SQLitePath: filepath.Join(dataDir, "hub.sqlite3"),
+	})
+	if err != nil {
+		t.Fatalf("open sqlite failed: %v", err)
+	}
+	ctx := context.Background()
+	user, err := store.GetUserByUsername(ctx, "admin")
+	if err != nil {
+		_ = store.Close()
+		t.Fatalf("lookup admin failed: %v", err)
+	}
+	nowMs := time.Now().UTC().UnixMilli()
+	if err := store.UpsertTotpFactor(ctx, contracts.UserTotpFactor{
+		UserID:           user.ID,
+		SecretCiphertext: []byte(secretMarker),
+		SecretNonce:      []byte("123456789012"),
+		Enabled:          true,
+		LastUsedStep:     100,
+		CreatedAtMs:      nowMs,
+		VerifiedAtMs:     nowMs,
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("seed totp failed: %v", err)
+	}
+	if err := store.CreatePasskey(ctx, contracts.UserPasskey{
+		ID:           "pk-cli-1",
+		UserID:       user.ID,
+		Label:        "Touch ID",
+		CredentialID: []byte("cred-cli-1"),
+		PublicKey:    []byte("pub-cli-1"),
+		CreatedAtMs:  nowMs,
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("seed passkey failed: %v", err)
+	}
+	if err := store.ReplaceRecoveryCodes(ctx, user.ID, []contracts.UserRecoveryCode{
+		{ID: "rc-cli-1", UserID: user.ID, CodeHash: "hash-cli-1", CreatedAtMs: nowMs},
+		{ID: "rc-cli-2", UserID: user.ID, CodeHash: "hash-cli-2", CreatedAtMs: nowMs},
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("seed recovery codes failed: %v", err)
+	}
+	if err := store.CreateRefreshToken(ctx, contracts.RefreshToken{
+		ID:          "rt-cli-1",
+		UserID:      user.ID,
+		FamilyID:    "fam-cli-1",
+		TokenHash:   "rt-hash-cli-1",
+		ExpiresAtMs: nowMs + 60_000,
+		CreatedAtMs: nowMs,
+	}); err != nil {
+		_ = store.Close()
+		t.Fatalf("seed refresh token failed: %v", err)
+	}
+	_ = store.Close()
+
+	// 1. mfa status 展示脱敏状态，严禁打印任何密文/密钥。
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(
+		[]string{"mfa", "status", "--data-dir", dataDir, "--username", "admin"},
+		nil,
+		&stdout,
+		&stderr,
+	); code != 0 {
+		t.Fatalf("mfa status failed: code=%d stderr=%q", code, stderr.String())
+	}
+	out := stdout.String()
+	kv := parseKVLines(out)
+	if kv["username"] != "admin" || kv["mfa_policy"] != "required" || kv["totp"] != "enabled" || kv["passkeys"] != "1" || kv["recovery_codes_remaining"] != "2" {
+		t.Fatalf("unexpected mfa status output:\n%s", out)
+	}
+	if strings.Contains(out, secretMarker) || strings.Contains(out, "hash-cli-1") {
+		t.Fatalf("mfa status output leaked secret material:\n%s", out)
+	}
+
+	// 2. mfa reset 清空所有 MFA 因子并吊销全部历史 Refresh Token。
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(
+		[]string{"mfa", "reset", "--data-dir", dataDir, "--username", "admin"},
+		nil,
+		&stdout,
+		&stderr,
+	); code != 0 {
+		t.Fatalf("mfa reset failed: code=%d stderr=%q", code, stderr.String())
+	}
+	if !strings.Contains(stdout.String(), "MFA reset completed: username=admin") {
+		t.Fatalf("unexpected mfa reset output: %q", stdout.String())
+	}
+
+	// 3. 再次 mfa status 应全部归零，且历史 Refresh Token 已吊销。
+	stdout.Reset()
+	stderr.Reset()
+	if code := run(
+		[]string{"mfa", "status", "--data-dir", dataDir, "--username", "admin"},
+		nil,
+		&stdout,
+		&stderr,
+	); code != 0 {
+		t.Fatalf("mfa status after reset failed: code=%d stderr=%q", code, stderr.String())
+	}
+	kvAfter := parseKVLines(stdout.String())
+	if kvAfter["totp"] != "disabled" || kvAfter["passkeys"] != "0" || kvAfter["recovery_codes_remaining"] != "0" {
+		t.Fatalf("expected all MFA factors cleared after reset:\n%s", stdout.String())
+	}
+
+	reopened, err := storage.Open(config.StorageConfig{
+		Driver:     storage.DriverSQLite,
+		SQLitePath: filepath.Join(dataDir, "hub.sqlite3"),
+	})
+	if err != nil {
+		t.Fatalf("reopen sqlite failed: %v", err)
+	}
+	defer func() { _ = reopened.Close() }()
+	rt, err := reopened.GetRefreshTokenByHash(ctx, "rt-hash-cli-1")
+	if err != nil || rt.RevokedAtMs == 0 {
+		t.Fatalf("expected refresh token revoked after mfa reset, got rt=%+v err=%v", rt, err)
+	}
+}
+
 // ==============================
 // 私有测试辅助函数
 // ==============================

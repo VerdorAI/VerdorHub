@@ -6,11 +6,11 @@ option go_package = "github.com/VerdorAI/VerdorHub/gen/verdor/hub/v1;hubv1";
 
 // AuthService 提供 VerdorHub 账号策略查询、注册、登录、令牌轮换与改密接口。
 service AuthService {
-  // 查询当前 Hub 部署策略（开放注册 / 唯一账号模式、是否已初始化主账号）。
+  // 查询当前 Hub 部署策略（开放注册 / 唯一账号模式、是否已初始化主账号、MFA 策略与 Passkey 可用性）。
   rpc GetServerPolicy(GetServerPolicyRequest) returns (GetServerPolicyResponse);
   // 注册新账号；当部署策略为唯一账号模式时返回 PERMISSION_DENIED。
   rpc Register(RegisterRequest) returns (RegisterResponse);
-  // 使用用户名与密码登录，返回短期 Access Token 与可轮换 Refresh Token。
+  // 使用用户名与密码登录，根据 MFA 策略返回正式令牌对或受限 MFA 临时票据。
   rpc Login(LoginRequest) returns (LoginResponse);
   // 使用未吊销的 Refresh Token 轮换获取新令牌对；重放已使用令牌将吊销整族。
   rpc RefreshToken(RefreshTokenRequest) returns (RefreshTokenResponse);
@@ -27,12 +27,30 @@ enum RegistrationMode {
   REGISTRATION_MODE_CLOSED_SINGLE_OWNER = 2;
 }
 
+// MfaPolicy 描述 Hub 实例的二次验证（MFA）强制策略。
+enum MfaPolicy {
+  MFA_POLICY_UNSPECIFIED = 0;
+  MFA_POLICY_OPTIONAL = 1;
+  MFA_POLICY_REQUIRED = 2;
+}
+
+// MfaMethod 描述账号支持的二次验证方式。
+enum MfaMethod {
+  MFA_METHOD_UNSPECIFIED = 0;
+  MFA_METHOD_TOTP = 1;
+  MFA_METHOD_PASSKEY = 2;
+  MFA_METHOD_RECOVERY_CODE = 3;
+}
+
 message GetServerPolicyRequest {}
 
 message GetServerPolicyResponse {
   RegistrationMode registration_mode = 1;
   bool owner_initialized = 2;
   string hub_version = 3;
+  MfaPolicy mfa_policy = 4;
+  bool passkey_enabled = 5;
+  string webauthn_rp_id = 6;
 }
 
 message RegisterRequest {
@@ -82,10 +100,158 @@ message RegisterResponse {
 
 message LoginResponse {
   AuthTokens tokens = 1;
+  bool mfa_required = 2;
+  bool mfa_setup_required = 3;
+  string mfa_token = 4;
+  int64 mfa_expires_ms = 5;
+  repeated MfaMethod available_methods = 6;
 }
 
 message RefreshTokenResponse {
   AuthTokens tokens = 1;
+}
+
+// MfaService 提供二次验证（TOTP、WebAuthn Passkey 与一次性恢复码）绑定、验证与管理接口。
+service MfaService {
+  // 查询当前账号 MFA 状态（允许 full / mfa_verify / mfa_enroll 三态令牌调用）。
+  rpc GetMfaStatus(GetMfaStatusRequest) returns (GetMfaStatusResponse);
+
+  // 启动 TOTP 绑定，返回 Base32 密钥与 otpauth URI。
+  rpc BeginTotpEnroll(BeginTotpEnrollRequest) returns (BeginTotpEnrollResponse);
+  // 提交 6 位动态码确认 TOTP 绑定；若由 mfa_enroll 令牌触发则同时签发正式令牌与 10 组一次性恢复码。
+  rpc ConfirmTotpEnroll(ConfirmTotpEnrollRequest) returns (ConfirmTotpEnrollResponse);
+  // 关闭 TOTP；当策略强制且无其它活跃因子时拒绝。
+  rpc DisableTotp(DisableTotpRequest) returns (DisableTotpResponse);
+
+  // 登录二步验证：校验 6 位 TOTP 码并签发正式会话令牌。
+  rpc VerifyTotp(VerifyTotpRequest) returns (VerifyTotpResponse);
+  // 登录二步验证：消费一次性恢复码并签发正式会话令牌。
+  rpc VerifyRecoveryCode(VerifyRecoveryCodeRequest) returns (VerifyRecoveryCodeResponse);
+
+  // 启动 WebAuthn Passkey 注册，返回标准 CreationOptions JSON。
+  rpc BeginPasskeyRegister(BeginPasskeyRegisterRequest) returns (BeginPasskeyRegisterResponse);
+  // 完成 WebAuthn Passkey 注册并持久化公钥凭据。
+  rpc FinishPasskeyRegister(FinishPasskeyRegisterRequest) returns (FinishPasskeyRegisterResponse);
+  // 启动 WebAuthn Passkey 登录验证，返回标准 RequestOptions JSON。
+  rpc BeginPasskeyLogin(BeginPasskeyLoginRequest) returns (BeginPasskeyLoginResponse);
+  // 完成 WebAuthn Passkey 登录验证并签发正式会话令牌。
+  rpc FinishPasskeyLogin(FinishPasskeyLoginRequest) returns (FinishPasskeyLoginResponse);
+  // 删除指定 Passkey；当策略强制且无其它活跃因子时拒绝。
+  rpc DeletePasskey(DeletePasskeyRequest) returns (DeletePasskeyResponse);
+
+  // 重新签发 10 组一次性恢复码（需 full 令牌与当前密码或 TOTP 二次确认）。
+  rpc RegenerateRecoveryCodes(RegenerateRecoveryCodesRequest) returns (RegenerateRecoveryCodesResponse);
+}
+
+message PasskeyInfo {
+  string passkey_id = 1;
+  string label = 2;
+  int64 created_at_ms = 3;
+  int64 last_used_at_ms = 4;
+}
+
+message GetMfaStatusRequest {}
+
+message GetMfaStatusResponse {
+  MfaPolicy mfa_policy = 1;
+  bool totp_enabled = 2;
+  bool passkey_enabled = 3;
+  repeated PasskeyInfo passkeys = 4;
+  int32 recovery_codes_remaining = 5;
+  repeated MfaMethod available_methods = 6;
+}
+
+message BeginTotpEnrollRequest {}
+
+message BeginTotpEnrollResponse {
+  string secret_base32 = 1;
+  string otpauth_uri = 2;
+  string issuer = 3;
+  string account_name = 4;
+}
+
+message ConfirmTotpEnrollRequest {
+  string code = 1;
+}
+
+message ConfirmTotpEnrollResponse {
+  AuthTokens tokens = 1;
+  repeated string recovery_codes = 2;
+}
+
+message DisableTotpRequest {
+  string current_password = 1;
+  string totp_code = 2;
+}
+
+message DisableTotpResponse {}
+
+message VerifyTotpRequest {
+  string code = 1;
+}
+
+message VerifyTotpResponse {
+  AuthTokens tokens = 1;
+}
+
+message VerifyRecoveryCodeRequest {
+  string code = 1;
+}
+
+message VerifyRecoveryCodeResponse {
+  AuthTokens tokens = 1;
+}
+
+message BeginPasskeyRegisterRequest {
+  string label = 1;
+}
+
+message BeginPasskeyRegisterResponse {
+  string challenge_id = 1;
+  string options_json = 2;
+}
+
+message FinishPasskeyRegisterRequest {
+  string challenge_id = 1;
+  string label = 2;
+  string credential_json = 3;
+}
+
+message FinishPasskeyRegisterResponse {
+  PasskeyInfo passkey = 1;
+  AuthTokens tokens = 2;
+  repeated string recovery_codes = 3;
+}
+
+message BeginPasskeyLoginRequest {}
+
+message BeginPasskeyLoginResponse {
+  string challenge_id = 1;
+  string options_json = 2;
+}
+
+message FinishPasskeyLoginRequest {
+  string challenge_id = 1;
+  string credential_json = 2;
+}
+
+message FinishPasskeyLoginResponse {
+  AuthTokens tokens = 1;
+}
+
+message DeletePasskeyRequest {
+  string passkey_id = 1;
+}
+
+message DeletePasskeyResponse {}
+
+message RegenerateRecoveryCodesRequest {
+  string current_password = 1;
+  string totp_code = 2;
+}
+
+message RegenerateRecoveryCodesResponse {
+  repeated string recovery_codes = 1;
 }
 
 // RelayTokenService 管理账号名下用于接入 VerdorDaemon 的 vhub_ 中继中心令牌。

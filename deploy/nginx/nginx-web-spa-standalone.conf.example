@@ -1,0 +1,50 @@
+# Nginx 1.25+ 独立域名纯静态 Web SPA 托管配置
+# 适用场景：Web SPA 独立部署在 https://app.example.com，VerdorHub 独立部署在 https://hub.example.com。
+#
+# 配套步骤：
+#   1. 将 VerdorDesktop/dist/renderer/ 拷贝至 /var/www/verdor-web；
+#   2. 可选放置 /var/www/verdor-web/hub-config.json（预填 defaultHubUrl 为 https://hub.example.com）；
+#   3. 在 VerdorHub 侧（hub.example.com）务必配置精确 CORS 与 WebAuthn 参数：
+#        VERDOR_HUB_CORS_ALLOWED_ORIGINS=https://app.example.com
+#        VERDOR_HUB_WEBAUTHN_RP_ID=example.com
+#        VERDOR_HUB_WEBAUTHN_RP_ORIGINS=https://app.example.com,https://hub.example.com
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name app.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/app.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/app.example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    root /var/www/verdor-web;
+    index index.html;
+
+    location ^~ /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location = /hub-config.json {
+        try_files $uri =404;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+    }
+
+    location / {
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

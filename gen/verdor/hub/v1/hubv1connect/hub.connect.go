@@ -23,6 +23,8 @@ const _ = connect.IsAtLeastVersion1_13_0
 const (
 	// AuthServiceName is the fully-qualified name of the AuthService service.
 	AuthServiceName = "verdor.hub.v1.AuthService"
+	// MfaServiceName is the fully-qualified name of the MfaService service.
+	MfaServiceName = "verdor.hub.v1.MfaService"
 	// RelayTokenServiceName is the fully-qualified name of the RelayTokenService service.
 	RelayTokenServiceName = "verdor.hub.v1.RelayTokenService"
 	// NodeDirectoryServiceName is the fully-qualified name of the NodeDirectoryService service.
@@ -52,6 +54,39 @@ const (
 	// AuthServiceChangePasswordProcedure is the fully-qualified name of the AuthService's
 	// ChangePassword RPC.
 	AuthServiceChangePasswordProcedure = "/verdor.hub.v1.AuthService/ChangePassword"
+	// MfaServiceGetMfaStatusProcedure is the fully-qualified name of the MfaService's GetMfaStatus RPC.
+	MfaServiceGetMfaStatusProcedure = "/verdor.hub.v1.MfaService/GetMfaStatus"
+	// MfaServiceBeginTotpEnrollProcedure is the fully-qualified name of the MfaService's
+	// BeginTotpEnroll RPC.
+	MfaServiceBeginTotpEnrollProcedure = "/verdor.hub.v1.MfaService/BeginTotpEnroll"
+	// MfaServiceConfirmTotpEnrollProcedure is the fully-qualified name of the MfaService's
+	// ConfirmTotpEnroll RPC.
+	MfaServiceConfirmTotpEnrollProcedure = "/verdor.hub.v1.MfaService/ConfirmTotpEnroll"
+	// MfaServiceDisableTotpProcedure is the fully-qualified name of the MfaService's DisableTotp RPC.
+	MfaServiceDisableTotpProcedure = "/verdor.hub.v1.MfaService/DisableTotp"
+	// MfaServiceVerifyTotpProcedure is the fully-qualified name of the MfaService's VerifyTotp RPC.
+	MfaServiceVerifyTotpProcedure = "/verdor.hub.v1.MfaService/VerifyTotp"
+	// MfaServiceVerifyRecoveryCodeProcedure is the fully-qualified name of the MfaService's
+	// VerifyRecoveryCode RPC.
+	MfaServiceVerifyRecoveryCodeProcedure = "/verdor.hub.v1.MfaService/VerifyRecoveryCode"
+	// MfaServiceBeginPasskeyRegisterProcedure is the fully-qualified name of the MfaService's
+	// BeginPasskeyRegister RPC.
+	MfaServiceBeginPasskeyRegisterProcedure = "/verdor.hub.v1.MfaService/BeginPasskeyRegister"
+	// MfaServiceFinishPasskeyRegisterProcedure is the fully-qualified name of the MfaService's
+	// FinishPasskeyRegister RPC.
+	MfaServiceFinishPasskeyRegisterProcedure = "/verdor.hub.v1.MfaService/FinishPasskeyRegister"
+	// MfaServiceBeginPasskeyLoginProcedure is the fully-qualified name of the MfaService's
+	// BeginPasskeyLogin RPC.
+	MfaServiceBeginPasskeyLoginProcedure = "/verdor.hub.v1.MfaService/BeginPasskeyLogin"
+	// MfaServiceFinishPasskeyLoginProcedure is the fully-qualified name of the MfaService's
+	// FinishPasskeyLogin RPC.
+	MfaServiceFinishPasskeyLoginProcedure = "/verdor.hub.v1.MfaService/FinishPasskeyLogin"
+	// MfaServiceDeletePasskeyProcedure is the fully-qualified name of the MfaService's DeletePasskey
+	// RPC.
+	MfaServiceDeletePasskeyProcedure = "/verdor.hub.v1.MfaService/DeletePasskey"
+	// MfaServiceRegenerateRecoveryCodesProcedure is the fully-qualified name of the MfaService's
+	// RegenerateRecoveryCodes RPC.
+	MfaServiceRegenerateRecoveryCodesProcedure = "/verdor.hub.v1.MfaService/RegenerateRecoveryCodes"
 	// RelayTokenServiceCreateRelayTokenProcedure is the fully-qualified name of the RelayTokenService's
 	// CreateRelayToken RPC.
 	RelayTokenServiceCreateRelayTokenProcedure = "/verdor.hub.v1.RelayTokenService/CreateRelayToken"
@@ -74,11 +109,11 @@ const (
 
 // AuthServiceClient is a client for the verdor.hub.v1.AuthService service.
 type AuthServiceClient interface {
-	// 查询当前 Hub 部署策略（开放注册 / 唯一账号模式、是否已初始化主账号）。
+	// 查询当前 Hub 部署策略（开放注册 / 唯一账号模式、是否已初始化主账号、MFA 策略与 Passkey 可用性）。
 	GetServerPolicy(context.Context, *connect.Request[v1.GetServerPolicyRequest]) (*connect.Response[v1.GetServerPolicyResponse], error)
 	// 注册新账号；当部署策略为唯一账号模式时返回 PERMISSION_DENIED。
 	Register(context.Context, *connect.Request[v1.RegisterRequest]) (*connect.Response[v1.RegisterResponse], error)
-	// 使用用户名与密码登录，返回短期 Access Token 与可轮换 Refresh Token。
+	// 使用用户名与密码登录，根据 MFA 策略返回正式令牌对或受限 MFA 临时票据。
 	Login(context.Context, *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error)
 	// 使用未吊销的 Refresh Token 轮换获取新令牌对；重放已使用令牌将吊销整族。
 	RefreshToken(context.Context, *connect.Request[v1.RefreshTokenRequest]) (*connect.Response[v1.RefreshTokenResponse], error)
@@ -180,11 +215,11 @@ func (c *authServiceClient) ChangePassword(ctx context.Context, req *connect.Req
 
 // AuthServiceHandler is an implementation of the verdor.hub.v1.AuthService service.
 type AuthServiceHandler interface {
-	// 查询当前 Hub 部署策略（开放注册 / 唯一账号模式、是否已初始化主账号）。
+	// 查询当前 Hub 部署策略（开放注册 / 唯一账号模式、是否已初始化主账号、MFA 策略与 Passkey 可用性）。
 	GetServerPolicy(context.Context, *connect.Request[v1.GetServerPolicyRequest]) (*connect.Response[v1.GetServerPolicyResponse], error)
 	// 注册新账号；当部署策略为唯一账号模式时返回 PERMISSION_DENIED。
 	Register(context.Context, *connect.Request[v1.RegisterRequest]) (*connect.Response[v1.RegisterResponse], error)
-	// 使用用户名与密码登录，返回短期 Access Token 与可轮换 Refresh Token。
+	// 使用用户名与密码登录，根据 MFA 策略返回正式令牌对或受限 MFA 临时票据。
 	Login(context.Context, *connect.Request[v1.LoginRequest]) (*connect.Response[v1.LoginResponse], error)
 	// 使用未吊销的 Refresh Token 轮换获取新令牌对；重放已使用令牌将吊销整族。
 	RefreshToken(context.Context, *connect.Request[v1.RefreshTokenRequest]) (*connect.Response[v1.RefreshTokenResponse], error)
@@ -282,6 +317,386 @@ func (UnimplementedAuthServiceHandler) Logout(context.Context, *connect.Request[
 
 func (UnimplementedAuthServiceHandler) ChangePassword(context.Context, *connect.Request[v1.ChangePasswordRequest]) (*connect.Response[v1.ChangePasswordResponse], error) {
 	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.AuthService.ChangePassword is not implemented"))
+}
+
+// MfaServiceClient is a client for the verdor.hub.v1.MfaService service.
+type MfaServiceClient interface {
+	// 查询当前账号 MFA 状态（允许 full / mfa_verify / mfa_enroll 三态令牌调用）。
+	GetMfaStatus(context.Context, *connect.Request[v1.GetMfaStatusRequest]) (*connect.Response[v1.GetMfaStatusResponse], error)
+	// 启动 TOTP 绑定，返回 Base32 密钥与 otpauth URI。
+	BeginTotpEnroll(context.Context, *connect.Request[v1.BeginTotpEnrollRequest]) (*connect.Response[v1.BeginTotpEnrollResponse], error)
+	// 提交 6 位动态码确认 TOTP 绑定；若由 mfa_enroll 令牌触发则同时签发正式令牌与 10 组一次性恢复码。
+	ConfirmTotpEnroll(context.Context, *connect.Request[v1.ConfirmTotpEnrollRequest]) (*connect.Response[v1.ConfirmTotpEnrollResponse], error)
+	// 关闭 TOTP；当策略强制且无其它活跃因子时拒绝。
+	DisableTotp(context.Context, *connect.Request[v1.DisableTotpRequest]) (*connect.Response[v1.DisableTotpResponse], error)
+	// 登录二步验证：校验 6 位 TOTP 码并签发正式会话令牌。
+	VerifyTotp(context.Context, *connect.Request[v1.VerifyTotpRequest]) (*connect.Response[v1.VerifyTotpResponse], error)
+	// 登录二步验证：消费一次性恢复码并签发正式会话令牌。
+	VerifyRecoveryCode(context.Context, *connect.Request[v1.VerifyRecoveryCodeRequest]) (*connect.Response[v1.VerifyRecoveryCodeResponse], error)
+	// 启动 WebAuthn Passkey 注册，返回标准 CreationOptions JSON。
+	BeginPasskeyRegister(context.Context, *connect.Request[v1.BeginPasskeyRegisterRequest]) (*connect.Response[v1.BeginPasskeyRegisterResponse], error)
+	// 完成 WebAuthn Passkey 注册并持久化公钥凭据。
+	FinishPasskeyRegister(context.Context, *connect.Request[v1.FinishPasskeyRegisterRequest]) (*connect.Response[v1.FinishPasskeyRegisterResponse], error)
+	// 启动 WebAuthn Passkey 登录验证，返回标准 RequestOptions JSON。
+	BeginPasskeyLogin(context.Context, *connect.Request[v1.BeginPasskeyLoginRequest]) (*connect.Response[v1.BeginPasskeyLoginResponse], error)
+	// 完成 WebAuthn Passkey 登录验证并签发正式会话令牌。
+	FinishPasskeyLogin(context.Context, *connect.Request[v1.FinishPasskeyLoginRequest]) (*connect.Response[v1.FinishPasskeyLoginResponse], error)
+	// 删除指定 Passkey；当策略强制且无其它活跃因子时拒绝。
+	DeletePasskey(context.Context, *connect.Request[v1.DeletePasskeyRequest]) (*connect.Response[v1.DeletePasskeyResponse], error)
+	// 重新签发 10 组一次性恢复码（需 full 令牌与当前密码或 TOTP 二次确认）。
+	RegenerateRecoveryCodes(context.Context, *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error)
+}
+
+// NewMfaServiceClient constructs a client for the verdor.hub.v1.MfaService service. By default, it
+// uses the Connect protocol with the binary Protobuf Codec, asks for gzipped responses, and sends
+// uncompressed requests. To use the gRPC or gRPC-Web protocols, supply the connect.WithGRPC() or
+// connect.WithGRPCWeb() options.
+//
+// The URL supplied here should be the base URL for the Connect or gRPC server (for example,
+// http://api.acme.com or https://acme.com/grpc).
+func NewMfaServiceClient(httpClient connect.HTTPClient, baseURL string, opts ...connect.ClientOption) MfaServiceClient {
+	baseURL = strings.TrimRight(baseURL, "/")
+	mfaServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("MfaService").Methods()
+	return &mfaServiceClient{
+		getMfaStatus: connect.NewClient[v1.GetMfaStatusRequest, v1.GetMfaStatusResponse](
+			httpClient,
+			baseURL+MfaServiceGetMfaStatusProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("GetMfaStatus")),
+			connect.WithClientOptions(opts...),
+		),
+		beginTotpEnroll: connect.NewClient[v1.BeginTotpEnrollRequest, v1.BeginTotpEnrollResponse](
+			httpClient,
+			baseURL+MfaServiceBeginTotpEnrollProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("BeginTotpEnroll")),
+			connect.WithClientOptions(opts...),
+		),
+		confirmTotpEnroll: connect.NewClient[v1.ConfirmTotpEnrollRequest, v1.ConfirmTotpEnrollResponse](
+			httpClient,
+			baseURL+MfaServiceConfirmTotpEnrollProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("ConfirmTotpEnroll")),
+			connect.WithClientOptions(opts...),
+		),
+		disableTotp: connect.NewClient[v1.DisableTotpRequest, v1.DisableTotpResponse](
+			httpClient,
+			baseURL+MfaServiceDisableTotpProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("DisableTotp")),
+			connect.WithClientOptions(opts...),
+		),
+		verifyTotp: connect.NewClient[v1.VerifyTotpRequest, v1.VerifyTotpResponse](
+			httpClient,
+			baseURL+MfaServiceVerifyTotpProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("VerifyTotp")),
+			connect.WithClientOptions(opts...),
+		),
+		verifyRecoveryCode: connect.NewClient[v1.VerifyRecoveryCodeRequest, v1.VerifyRecoveryCodeResponse](
+			httpClient,
+			baseURL+MfaServiceVerifyRecoveryCodeProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("VerifyRecoveryCode")),
+			connect.WithClientOptions(opts...),
+		),
+		beginPasskeyRegister: connect.NewClient[v1.BeginPasskeyRegisterRequest, v1.BeginPasskeyRegisterResponse](
+			httpClient,
+			baseURL+MfaServiceBeginPasskeyRegisterProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("BeginPasskeyRegister")),
+			connect.WithClientOptions(opts...),
+		),
+		finishPasskeyRegister: connect.NewClient[v1.FinishPasskeyRegisterRequest, v1.FinishPasskeyRegisterResponse](
+			httpClient,
+			baseURL+MfaServiceFinishPasskeyRegisterProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("FinishPasskeyRegister")),
+			connect.WithClientOptions(opts...),
+		),
+		beginPasskeyLogin: connect.NewClient[v1.BeginPasskeyLoginRequest, v1.BeginPasskeyLoginResponse](
+			httpClient,
+			baseURL+MfaServiceBeginPasskeyLoginProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("BeginPasskeyLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		finishPasskeyLogin: connect.NewClient[v1.FinishPasskeyLoginRequest, v1.FinishPasskeyLoginResponse](
+			httpClient,
+			baseURL+MfaServiceFinishPasskeyLoginProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("FinishPasskeyLogin")),
+			connect.WithClientOptions(opts...),
+		),
+		deletePasskey: connect.NewClient[v1.DeletePasskeyRequest, v1.DeletePasskeyResponse](
+			httpClient,
+			baseURL+MfaServiceDeletePasskeyProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("DeletePasskey")),
+			connect.WithClientOptions(opts...),
+		),
+		regenerateRecoveryCodes: connect.NewClient[v1.RegenerateRecoveryCodesRequest, v1.RegenerateRecoveryCodesResponse](
+			httpClient,
+			baseURL+MfaServiceRegenerateRecoveryCodesProcedure,
+			connect.WithSchema(mfaServiceMethods.ByName("RegenerateRecoveryCodes")),
+			connect.WithClientOptions(opts...),
+		),
+	}
+}
+
+// mfaServiceClient implements MfaServiceClient.
+type mfaServiceClient struct {
+	getMfaStatus            *connect.Client[v1.GetMfaStatusRequest, v1.GetMfaStatusResponse]
+	beginTotpEnroll         *connect.Client[v1.BeginTotpEnrollRequest, v1.BeginTotpEnrollResponse]
+	confirmTotpEnroll       *connect.Client[v1.ConfirmTotpEnrollRequest, v1.ConfirmTotpEnrollResponse]
+	disableTotp             *connect.Client[v1.DisableTotpRequest, v1.DisableTotpResponse]
+	verifyTotp              *connect.Client[v1.VerifyTotpRequest, v1.VerifyTotpResponse]
+	verifyRecoveryCode      *connect.Client[v1.VerifyRecoveryCodeRequest, v1.VerifyRecoveryCodeResponse]
+	beginPasskeyRegister    *connect.Client[v1.BeginPasskeyRegisterRequest, v1.BeginPasskeyRegisterResponse]
+	finishPasskeyRegister   *connect.Client[v1.FinishPasskeyRegisterRequest, v1.FinishPasskeyRegisterResponse]
+	beginPasskeyLogin       *connect.Client[v1.BeginPasskeyLoginRequest, v1.BeginPasskeyLoginResponse]
+	finishPasskeyLogin      *connect.Client[v1.FinishPasskeyLoginRequest, v1.FinishPasskeyLoginResponse]
+	deletePasskey           *connect.Client[v1.DeletePasskeyRequest, v1.DeletePasskeyResponse]
+	regenerateRecoveryCodes *connect.Client[v1.RegenerateRecoveryCodesRequest, v1.RegenerateRecoveryCodesResponse]
+}
+
+// GetMfaStatus calls verdor.hub.v1.MfaService.GetMfaStatus.
+func (c *mfaServiceClient) GetMfaStatus(ctx context.Context, req *connect.Request[v1.GetMfaStatusRequest]) (*connect.Response[v1.GetMfaStatusResponse], error) {
+	return c.getMfaStatus.CallUnary(ctx, req)
+}
+
+// BeginTotpEnroll calls verdor.hub.v1.MfaService.BeginTotpEnroll.
+func (c *mfaServiceClient) BeginTotpEnroll(ctx context.Context, req *connect.Request[v1.BeginTotpEnrollRequest]) (*connect.Response[v1.BeginTotpEnrollResponse], error) {
+	return c.beginTotpEnroll.CallUnary(ctx, req)
+}
+
+// ConfirmTotpEnroll calls verdor.hub.v1.MfaService.ConfirmTotpEnroll.
+func (c *mfaServiceClient) ConfirmTotpEnroll(ctx context.Context, req *connect.Request[v1.ConfirmTotpEnrollRequest]) (*connect.Response[v1.ConfirmTotpEnrollResponse], error) {
+	return c.confirmTotpEnroll.CallUnary(ctx, req)
+}
+
+// DisableTotp calls verdor.hub.v1.MfaService.DisableTotp.
+func (c *mfaServiceClient) DisableTotp(ctx context.Context, req *connect.Request[v1.DisableTotpRequest]) (*connect.Response[v1.DisableTotpResponse], error) {
+	return c.disableTotp.CallUnary(ctx, req)
+}
+
+// VerifyTotp calls verdor.hub.v1.MfaService.VerifyTotp.
+func (c *mfaServiceClient) VerifyTotp(ctx context.Context, req *connect.Request[v1.VerifyTotpRequest]) (*connect.Response[v1.VerifyTotpResponse], error) {
+	return c.verifyTotp.CallUnary(ctx, req)
+}
+
+// VerifyRecoveryCode calls verdor.hub.v1.MfaService.VerifyRecoveryCode.
+func (c *mfaServiceClient) VerifyRecoveryCode(ctx context.Context, req *connect.Request[v1.VerifyRecoveryCodeRequest]) (*connect.Response[v1.VerifyRecoveryCodeResponse], error) {
+	return c.verifyRecoveryCode.CallUnary(ctx, req)
+}
+
+// BeginPasskeyRegister calls verdor.hub.v1.MfaService.BeginPasskeyRegister.
+func (c *mfaServiceClient) BeginPasskeyRegister(ctx context.Context, req *connect.Request[v1.BeginPasskeyRegisterRequest]) (*connect.Response[v1.BeginPasskeyRegisterResponse], error) {
+	return c.beginPasskeyRegister.CallUnary(ctx, req)
+}
+
+// FinishPasskeyRegister calls verdor.hub.v1.MfaService.FinishPasskeyRegister.
+func (c *mfaServiceClient) FinishPasskeyRegister(ctx context.Context, req *connect.Request[v1.FinishPasskeyRegisterRequest]) (*connect.Response[v1.FinishPasskeyRegisterResponse], error) {
+	return c.finishPasskeyRegister.CallUnary(ctx, req)
+}
+
+// BeginPasskeyLogin calls verdor.hub.v1.MfaService.BeginPasskeyLogin.
+func (c *mfaServiceClient) BeginPasskeyLogin(ctx context.Context, req *connect.Request[v1.BeginPasskeyLoginRequest]) (*connect.Response[v1.BeginPasskeyLoginResponse], error) {
+	return c.beginPasskeyLogin.CallUnary(ctx, req)
+}
+
+// FinishPasskeyLogin calls verdor.hub.v1.MfaService.FinishPasskeyLogin.
+func (c *mfaServiceClient) FinishPasskeyLogin(ctx context.Context, req *connect.Request[v1.FinishPasskeyLoginRequest]) (*connect.Response[v1.FinishPasskeyLoginResponse], error) {
+	return c.finishPasskeyLogin.CallUnary(ctx, req)
+}
+
+// DeletePasskey calls verdor.hub.v1.MfaService.DeletePasskey.
+func (c *mfaServiceClient) DeletePasskey(ctx context.Context, req *connect.Request[v1.DeletePasskeyRequest]) (*connect.Response[v1.DeletePasskeyResponse], error) {
+	return c.deletePasskey.CallUnary(ctx, req)
+}
+
+// RegenerateRecoveryCodes calls verdor.hub.v1.MfaService.RegenerateRecoveryCodes.
+func (c *mfaServiceClient) RegenerateRecoveryCodes(ctx context.Context, req *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error) {
+	return c.regenerateRecoveryCodes.CallUnary(ctx, req)
+}
+
+// MfaServiceHandler is an implementation of the verdor.hub.v1.MfaService service.
+type MfaServiceHandler interface {
+	// 查询当前账号 MFA 状态（允许 full / mfa_verify / mfa_enroll 三态令牌调用）。
+	GetMfaStatus(context.Context, *connect.Request[v1.GetMfaStatusRequest]) (*connect.Response[v1.GetMfaStatusResponse], error)
+	// 启动 TOTP 绑定，返回 Base32 密钥与 otpauth URI。
+	BeginTotpEnroll(context.Context, *connect.Request[v1.BeginTotpEnrollRequest]) (*connect.Response[v1.BeginTotpEnrollResponse], error)
+	// 提交 6 位动态码确认 TOTP 绑定；若由 mfa_enroll 令牌触发则同时签发正式令牌与 10 组一次性恢复码。
+	ConfirmTotpEnroll(context.Context, *connect.Request[v1.ConfirmTotpEnrollRequest]) (*connect.Response[v1.ConfirmTotpEnrollResponse], error)
+	// 关闭 TOTP；当策略强制且无其它活跃因子时拒绝。
+	DisableTotp(context.Context, *connect.Request[v1.DisableTotpRequest]) (*connect.Response[v1.DisableTotpResponse], error)
+	// 登录二步验证：校验 6 位 TOTP 码并签发正式会话令牌。
+	VerifyTotp(context.Context, *connect.Request[v1.VerifyTotpRequest]) (*connect.Response[v1.VerifyTotpResponse], error)
+	// 登录二步验证：消费一次性恢复码并签发正式会话令牌。
+	VerifyRecoveryCode(context.Context, *connect.Request[v1.VerifyRecoveryCodeRequest]) (*connect.Response[v1.VerifyRecoveryCodeResponse], error)
+	// 启动 WebAuthn Passkey 注册，返回标准 CreationOptions JSON。
+	BeginPasskeyRegister(context.Context, *connect.Request[v1.BeginPasskeyRegisterRequest]) (*connect.Response[v1.BeginPasskeyRegisterResponse], error)
+	// 完成 WebAuthn Passkey 注册并持久化公钥凭据。
+	FinishPasskeyRegister(context.Context, *connect.Request[v1.FinishPasskeyRegisterRequest]) (*connect.Response[v1.FinishPasskeyRegisterResponse], error)
+	// 启动 WebAuthn Passkey 登录验证，返回标准 RequestOptions JSON。
+	BeginPasskeyLogin(context.Context, *connect.Request[v1.BeginPasskeyLoginRequest]) (*connect.Response[v1.BeginPasskeyLoginResponse], error)
+	// 完成 WebAuthn Passkey 登录验证并签发正式会话令牌。
+	FinishPasskeyLogin(context.Context, *connect.Request[v1.FinishPasskeyLoginRequest]) (*connect.Response[v1.FinishPasskeyLoginResponse], error)
+	// 删除指定 Passkey；当策略强制且无其它活跃因子时拒绝。
+	DeletePasskey(context.Context, *connect.Request[v1.DeletePasskeyRequest]) (*connect.Response[v1.DeletePasskeyResponse], error)
+	// 重新签发 10 组一次性恢复码（需 full 令牌与当前密码或 TOTP 二次确认）。
+	RegenerateRecoveryCodes(context.Context, *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error)
+}
+
+// NewMfaServiceHandler builds an HTTP handler from the service implementation. It returns the path
+// on which to mount the handler and the handler itself.
+//
+// By default, handlers support the Connect, gRPC, and gRPC-Web protocols with the binary Protobuf
+// and JSON codecs. They also support gzip compression.
+func NewMfaServiceHandler(svc MfaServiceHandler, opts ...connect.HandlerOption) (string, http.Handler) {
+	mfaServiceMethods := v1.File_verdor_hub_v1_hub_proto.Services().ByName("MfaService").Methods()
+	mfaServiceGetMfaStatusHandler := connect.NewUnaryHandler(
+		MfaServiceGetMfaStatusProcedure,
+		svc.GetMfaStatus,
+		connect.WithSchema(mfaServiceMethods.ByName("GetMfaStatus")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceBeginTotpEnrollHandler := connect.NewUnaryHandler(
+		MfaServiceBeginTotpEnrollProcedure,
+		svc.BeginTotpEnroll,
+		connect.WithSchema(mfaServiceMethods.ByName("BeginTotpEnroll")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceConfirmTotpEnrollHandler := connect.NewUnaryHandler(
+		MfaServiceConfirmTotpEnrollProcedure,
+		svc.ConfirmTotpEnroll,
+		connect.WithSchema(mfaServiceMethods.ByName("ConfirmTotpEnroll")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceDisableTotpHandler := connect.NewUnaryHandler(
+		MfaServiceDisableTotpProcedure,
+		svc.DisableTotp,
+		connect.WithSchema(mfaServiceMethods.ByName("DisableTotp")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceVerifyTotpHandler := connect.NewUnaryHandler(
+		MfaServiceVerifyTotpProcedure,
+		svc.VerifyTotp,
+		connect.WithSchema(mfaServiceMethods.ByName("VerifyTotp")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceVerifyRecoveryCodeHandler := connect.NewUnaryHandler(
+		MfaServiceVerifyRecoveryCodeProcedure,
+		svc.VerifyRecoveryCode,
+		connect.WithSchema(mfaServiceMethods.ByName("VerifyRecoveryCode")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceBeginPasskeyRegisterHandler := connect.NewUnaryHandler(
+		MfaServiceBeginPasskeyRegisterProcedure,
+		svc.BeginPasskeyRegister,
+		connect.WithSchema(mfaServiceMethods.ByName("BeginPasskeyRegister")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceFinishPasskeyRegisterHandler := connect.NewUnaryHandler(
+		MfaServiceFinishPasskeyRegisterProcedure,
+		svc.FinishPasskeyRegister,
+		connect.WithSchema(mfaServiceMethods.ByName("FinishPasskeyRegister")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceBeginPasskeyLoginHandler := connect.NewUnaryHandler(
+		MfaServiceBeginPasskeyLoginProcedure,
+		svc.BeginPasskeyLogin,
+		connect.WithSchema(mfaServiceMethods.ByName("BeginPasskeyLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceFinishPasskeyLoginHandler := connect.NewUnaryHandler(
+		MfaServiceFinishPasskeyLoginProcedure,
+		svc.FinishPasskeyLogin,
+		connect.WithSchema(mfaServiceMethods.ByName("FinishPasskeyLogin")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceDeletePasskeyHandler := connect.NewUnaryHandler(
+		MfaServiceDeletePasskeyProcedure,
+		svc.DeletePasskey,
+		connect.WithSchema(mfaServiceMethods.ByName("DeletePasskey")),
+		connect.WithHandlerOptions(opts...),
+	)
+	mfaServiceRegenerateRecoveryCodesHandler := connect.NewUnaryHandler(
+		MfaServiceRegenerateRecoveryCodesProcedure,
+		svc.RegenerateRecoveryCodes,
+		connect.WithSchema(mfaServiceMethods.ByName("RegenerateRecoveryCodes")),
+		connect.WithHandlerOptions(opts...),
+	)
+	return "/verdor.hub.v1.MfaService/", http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case MfaServiceGetMfaStatusProcedure:
+			mfaServiceGetMfaStatusHandler.ServeHTTP(w, r)
+		case MfaServiceBeginTotpEnrollProcedure:
+			mfaServiceBeginTotpEnrollHandler.ServeHTTP(w, r)
+		case MfaServiceConfirmTotpEnrollProcedure:
+			mfaServiceConfirmTotpEnrollHandler.ServeHTTP(w, r)
+		case MfaServiceDisableTotpProcedure:
+			mfaServiceDisableTotpHandler.ServeHTTP(w, r)
+		case MfaServiceVerifyTotpProcedure:
+			mfaServiceVerifyTotpHandler.ServeHTTP(w, r)
+		case MfaServiceVerifyRecoveryCodeProcedure:
+			mfaServiceVerifyRecoveryCodeHandler.ServeHTTP(w, r)
+		case MfaServiceBeginPasskeyRegisterProcedure:
+			mfaServiceBeginPasskeyRegisterHandler.ServeHTTP(w, r)
+		case MfaServiceFinishPasskeyRegisterProcedure:
+			mfaServiceFinishPasskeyRegisterHandler.ServeHTTP(w, r)
+		case MfaServiceBeginPasskeyLoginProcedure:
+			mfaServiceBeginPasskeyLoginHandler.ServeHTTP(w, r)
+		case MfaServiceFinishPasskeyLoginProcedure:
+			mfaServiceFinishPasskeyLoginHandler.ServeHTTP(w, r)
+		case MfaServiceDeletePasskeyProcedure:
+			mfaServiceDeletePasskeyHandler.ServeHTTP(w, r)
+		case MfaServiceRegenerateRecoveryCodesProcedure:
+			mfaServiceRegenerateRecoveryCodesHandler.ServeHTTP(w, r)
+		default:
+			http.NotFound(w, r)
+		}
+	})
+}
+
+// UnimplementedMfaServiceHandler returns CodeUnimplemented from all methods.
+type UnimplementedMfaServiceHandler struct{}
+
+func (UnimplementedMfaServiceHandler) GetMfaStatus(context.Context, *connect.Request[v1.GetMfaStatusRequest]) (*connect.Response[v1.GetMfaStatusResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.GetMfaStatus is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) BeginTotpEnroll(context.Context, *connect.Request[v1.BeginTotpEnrollRequest]) (*connect.Response[v1.BeginTotpEnrollResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.BeginTotpEnroll is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) ConfirmTotpEnroll(context.Context, *connect.Request[v1.ConfirmTotpEnrollRequest]) (*connect.Response[v1.ConfirmTotpEnrollResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.ConfirmTotpEnroll is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) DisableTotp(context.Context, *connect.Request[v1.DisableTotpRequest]) (*connect.Response[v1.DisableTotpResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.DisableTotp is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) VerifyTotp(context.Context, *connect.Request[v1.VerifyTotpRequest]) (*connect.Response[v1.VerifyTotpResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.VerifyTotp is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) VerifyRecoveryCode(context.Context, *connect.Request[v1.VerifyRecoveryCodeRequest]) (*connect.Response[v1.VerifyRecoveryCodeResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.VerifyRecoveryCode is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) BeginPasskeyRegister(context.Context, *connect.Request[v1.BeginPasskeyRegisterRequest]) (*connect.Response[v1.BeginPasskeyRegisterResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.BeginPasskeyRegister is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) FinishPasskeyRegister(context.Context, *connect.Request[v1.FinishPasskeyRegisterRequest]) (*connect.Response[v1.FinishPasskeyRegisterResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.FinishPasskeyRegister is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) BeginPasskeyLogin(context.Context, *connect.Request[v1.BeginPasskeyLoginRequest]) (*connect.Response[v1.BeginPasskeyLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.BeginPasskeyLogin is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) FinishPasskeyLogin(context.Context, *connect.Request[v1.FinishPasskeyLoginRequest]) (*connect.Response[v1.FinishPasskeyLoginResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.FinishPasskeyLogin is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) DeletePasskey(context.Context, *connect.Request[v1.DeletePasskeyRequest]) (*connect.Response[v1.DeletePasskeyResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.DeletePasskey is not implemented"))
+}
+
+func (UnimplementedMfaServiceHandler) RegenerateRecoveryCodes(context.Context, *connect.Request[v1.RegenerateRecoveryCodesRequest]) (*connect.Response[v1.RegenerateRecoveryCodesResponse], error) {
+	return nil, connect.NewError(connect.CodeUnimplemented, errors.New("verdor.hub.v1.MfaService.RegenerateRecoveryCodes is not implemented"))
 }
 
 // RelayTokenServiceClient is a client for the verdor.hub.v1.RelayTokenService service.

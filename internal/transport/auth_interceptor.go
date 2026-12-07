@@ -11,7 +11,7 @@ import (
 )
 
 // ==============================
-// 导出上下文键、JWT 鉴权与限流拦截器
+// 导出上下文键、JWT 作用域隔离与限流拦截器
 // ==============================
 
 type ctxKey uint8
@@ -34,7 +34,7 @@ func ClientIPFromContext(ctx context.Context) string {
 	return "unknown"
 }
 
-// ClaimsFromContext 从已鉴权的 RPC 上下文中提取账号身份声明。
+// ClaimsFromContext 从已鉴权的 RPC 上下文中提取账号身份与作用域声明。
 func ClaimsFromContext(ctx context.Context) (*contracts.AuthClaims, bool) {
 	claims, ok := ctx.Value(ctxKeyAuthClaims).(*contracts.AuthClaims)
 	return claims, ok && claims != nil
@@ -44,10 +44,11 @@ func ClaimsFromContext(ctx context.Context) (*contracts.AuthClaims, bool) {
 type InterceptorConfig struct {
 	Signer       contracts.TokenSigner
 	LoginLimiter *KeyedLimiter
+	MfaLimiter   *KeyedLimiter
 	RelayLimiter *KeyedLimiter
 }
 
-// NewAuthAndRateLimitInterceptor 创建统一处理公开路由放行、IP 限流、JWT 验签与账号频控的 Connect 拦截器。
+// NewAuthAndRateLimitInterceptor 创建统一处理公开路由放行、IP 限流、JWT 验签、三态 scope 硬隔离与账号频控的 Connect 拦截器。
 func NewAuthAndRateLimitInterceptor(cfg InterceptorConfig) connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {
@@ -57,6 +58,15 @@ func NewAuthAndRateLimitInterceptor(cfg InterceptorConfig) connect.UnaryIntercep
 			if proc == hubv1connect.AuthServiceLoginProcedure || proc == hubv1connect.AuthServiceRegisterProcedure {
 				if cfg.LoginLimiter != nil && !cfg.LoginLimiter.Allow(ClientIPFromContext(ctx)) {
 					return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many authentication requests, please retry later"))
+				}
+			}
+
+			// 若调用 RefreshToken 时携带了受限 MFA 票据（mfa_enroll / mfa_verify），按硬隔离红线直接拒绝。
+			if proc == hubv1connect.AuthServiceRefreshTokenProcedure {
+				if token, hasBearer := extractBearerToken(req.Header().Get("Authorization")); hasBearer && cfg.Signer != nil {
+					if claims, err := cfg.Signer.VerifyAccessToken(token); err == nil && claims.Scope != contracts.TokenScopeFull {
+						return nil, connect.NewError(connect.CodePermissionDenied, contracts.ErrPermissionDenied)
+					}
 				}
 			}
 
@@ -77,6 +87,20 @@ func NewAuthAndRateLimitInterceptor(cfg InterceptorConfig) connect.UnaryIntercep
 				return nil, mapDomainError(err)
 			}
 
+			// 严格实施三态 JWT scope 白名单硬隔离：受限票据绝不允许访问非白名单 RPC。
+			if !isProcedureAllowedForScope(proc, claims.Scope) {
+				return nil, connect.NewError(connect.CodePermissionDenied, contracts.ErrPermissionDenied)
+			}
+
+			// 对 MFA 验证与绑定确认接口实施客户端 IP + 账号 ID 双维度防爆破令牌桶限流。
+			if isMfaRateLimitedProcedure(proc) && cfg.MfaLimiter != nil {
+				ipKey := "ip:" + ClientIPFromContext(ctx)
+				userKey := "user:" + claims.UserID
+				if !cfg.MfaLimiter.Allow(ipKey) || !cfg.MfaLimiter.Allow(userKey) {
+					return nil, connect.NewError(connect.CodeResourceExhausted, errors.New("too many mfa verification requests, please retry later"))
+				}
+			}
+
 			// 对 OpenRelaySession 实施基于账号 ID 的票据防洪泛限流。
 			if proc == hubv1connect.NodeDirectoryServiceOpenRelaySessionProcedure {
 				if cfg.RelayLimiter != nil && !cfg.RelayLimiter.Allow(claims.UserID) {
@@ -91,7 +115,7 @@ func NewAuthAndRateLimitInterceptor(cfg InterceptorConfig) connect.UnaryIntercep
 }
 
 // ==============================
-// 私有公开路由表、Bearer 提取与领域错误映射
+// 私有公开路由表、Scope 白名单与领域错误映射
 // ==============================
 
 func isPublicProcedure(procedure string) bool {
@@ -101,6 +125,50 @@ func isPublicProcedure(procedure string) bool {
 		hubv1connect.AuthServiceLoginProcedure,
 		hubv1connect.AuthServiceRefreshTokenProcedure,
 		hubv1connect.AuthServiceLogoutProcedure:
+		return true
+	default:
+		return false
+	}
+}
+
+func isProcedureAllowedForScope(procedure string, scope contracts.TokenScope) bool {
+	switch scope {
+	case contracts.TokenScopeFull:
+		return true
+	case contracts.TokenScopeMfaEnroll:
+		switch procedure {
+		case hubv1connect.MfaServiceGetMfaStatusProcedure,
+			hubv1connect.MfaServiceBeginTotpEnrollProcedure,
+			hubv1connect.MfaServiceConfirmTotpEnrollProcedure,
+			hubv1connect.MfaServiceBeginPasskeyRegisterProcedure,
+			hubv1connect.MfaServiceFinishPasskeyRegisterProcedure:
+			return true
+		default:
+			return false
+		}
+	case contracts.TokenScopeMfaVerify:
+		switch procedure {
+		case hubv1connect.MfaServiceGetMfaStatusProcedure,
+			hubv1connect.MfaServiceVerifyTotpProcedure,
+			hubv1connect.MfaServiceBeginPasskeyLoginProcedure,
+			hubv1connect.MfaServiceFinishPasskeyLoginProcedure,
+			hubv1connect.MfaServiceVerifyRecoveryCodeProcedure:
+			return true
+		default:
+			return false
+		}
+	default:
+		return false
+	}
+}
+
+func isMfaRateLimitedProcedure(procedure string) bool {
+	switch procedure {
+	case hubv1connect.MfaServiceVerifyTotpProcedure,
+		hubv1connect.MfaServiceVerifyRecoveryCodeProcedure,
+		hubv1connect.MfaServiceFinishPasskeyLoginProcedure,
+		hubv1connect.MfaServiceConfirmTotpEnrollProcedure,
+		hubv1connect.MfaServiceFinishPasskeyRegisterProcedure:
 		return true
 	default:
 		return false
@@ -134,12 +202,24 @@ func mapDomainError(err error) error {
 		return connect.NewError(connect.CodeUnauthenticated, contracts.ErrRefreshTokenReused)
 	case errors.Is(err, contracts.ErrTokenRevoked):
 		return connect.NewError(connect.CodeUnauthenticated, contracts.ErrTokenRevoked)
+	case errors.Is(err, contracts.ErrMfaTokenInvalidated):
+		return connect.NewError(connect.CodeUnauthenticated, contracts.ErrMfaTokenInvalidated)
+	case errors.Is(err, contracts.ErrMfaChallengeExpired):
+		return connect.NewError(connect.CodeUnauthenticated, contracts.ErrMfaChallengeExpired)
+	case errors.Is(err, contracts.ErrMfaCodeInvalid):
+		return connect.NewError(connect.CodeUnauthenticated, contracts.ErrMfaCodeInvalid)
 	case errors.Is(err, contracts.ErrUnauthorized):
 		return connect.NewError(connect.CodeUnauthenticated, contracts.ErrUnauthorized)
 	case errors.Is(err, contracts.ErrNotFound):
 		return connect.NewError(connect.CodeNotFound, contracts.ErrNotFound)
 	case errors.Is(err, contracts.ErrConflict):
 		return connect.NewError(connect.CodeAlreadyExists, contracts.ErrConflict)
+	case errors.Is(err, contracts.ErrLastMfaFactor):
+		return connect.NewError(connect.CodeFailedPrecondition, contracts.ErrLastMfaFactor)
+	case errors.Is(err, contracts.ErrPasskeyUnavailable):
+		return connect.NewError(connect.CodeFailedPrecondition, contracts.ErrPasskeyUnavailable)
+	case errors.Is(err, contracts.ErrFailedPrecondition):
+		return connect.NewError(connect.CodeFailedPrecondition, contracts.ErrFailedPrecondition)
 	case errors.Is(err, contracts.ErrNodeOffline):
 		return connect.NewError(connect.CodeFailedPrecondition, contracts.ErrNodeOffline)
 	case errors.Is(err, contracts.ErrTunnelQuotaExceeded):

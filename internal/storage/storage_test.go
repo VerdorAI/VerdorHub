@@ -383,6 +383,9 @@ func TestMigrationSQLPostgresAndOptionalIntegration(t *testing.T) {
 		"CREATE TABLE IF NOT EXISTS refresh_tokens",
 		"CREATE TABLE IF NOT EXISTS relay_tokens",
 		"CREATE TABLE IF NOT EXISTS nodes",
+		"CREATE TABLE IF NOT EXISTS user_totp_factors",
+		"CREATE TABLE IF NOT EXISTS user_passkeys",
+		"CREATE TABLE IF NOT EXISTS user_recovery_codes",
 	} {
 		if !strings.Contains(joinedPG, mustContain) {
 			t.Fatalf("postgres migration DDL missing %q", mustContain)
@@ -421,5 +424,183 @@ func TestMigrationSQLPostgresAndOptionalIntegration(t *testing.T) {
 	}
 	if err := pgStore.Migrate(context.Background()); err != nil {
 		t.Fatalf("idempotent postgres Migrate failed: %v", err)
+	}
+}
+
+// ==============================
+// MFA 仓储（TOTP / Passkey / 恢复码 / 全量重置）测试
+// ==============================
+
+func TestMFARepositoryOperationsAndReplayGuards(t *testing.T) {
+	store, err := Open(config.StorageConfig{
+		Driver:     DriverSQLite,
+		SQLitePath: ":memory:",
+	})
+	if err != nil {
+		t.Fatalf("Open sqlite memory failed: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	nowMs := time.Now().UTC().UnixMilli()
+	if err := store.CreateUser(ctx, contracts.User{
+		ID:           "u-mfa-repo",
+		Username:     "mfa-repo-user",
+		PasswordHash: "hash",
+		Role:         contracts.UserRoleOwner,
+		CreatedAtMs:  nowMs,
+		UpdatedAtMs:  nowMs,
+	}); err != nil {
+		t.Fatalf("CreateUser failed: %v", err)
+	}
+
+	// 1. TOTP 写入、pending 替换 nonce 条件启用、已启用防覆盖与原子步长推进防重放。
+	nonceOld := []byte("12-byte-old1")
+	nonceNew := []byte("12-byte-new2")
+	if err := store.UpsertTotpFactor(ctx, contracts.UserTotpFactor{
+		UserID:           "u-mfa-repo",
+		SecretCiphertext: []byte("cipher-old"),
+		SecretNonce:      nonceOld,
+		Enabled:          false,
+		CreatedAtMs:      nowMs,
+	}); err != nil {
+		t.Fatalf("UpsertTotpFactor(old) failed: %v", err)
+	}
+	// 尚未启用时允许覆盖 pending 种子。
+	if err := store.UpsertTotpFactor(ctx, contracts.UserTotpFactor{
+		UserID:           "u-mfa-repo",
+		SecretCiphertext: []byte("cipher-new"),
+		SecretNonce:      nonceNew,
+		Enabled:          false,
+		CreatedAtMs:      nowMs + 50,
+	}); err != nil {
+		t.Fatalf("UpsertTotpFactor(new) failed: %v", err)
+	}
+	// 使用过期旧 nonce 确认必须被拒绝且不会启用新种子。
+	if err := store.EnableTotpFactor(ctx, "u-mfa-repo", nonceOld, nowMs+100, 5000, true); !errors.Is(err, contracts.ErrFailedPrecondition) {
+		t.Fatalf("expected ErrFailedPrecondition for stale secret_nonce, got %v", err)
+	}
+	stillPending, err := store.GetTotpFactor(ctx, "u-mfa-repo")
+	if err != nil || stillPending.Enabled {
+		t.Fatalf("expected totp to remain pending after stale nonce attempt: factor=%+v err=%v", stillPending, err)
+	}
+	// 使用当前最新 nonce 启用成功。
+	if err := store.EnableTotpFactor(ctx, "u-mfa-repo", nonceNew, nowMs+100, 5000, true); err != nil {
+		t.Fatalf("EnableTotpFactor(new) failed: %v", err)
+	}
+	// 已启用后禁止再通过 UpsertTotpFactor 覆盖。
+	if err := store.UpsertTotpFactor(ctx, contracts.UserTotpFactor{
+		UserID:           "u-mfa-repo",
+		SecretCiphertext: []byte("cipher-overwrite"),
+		SecretNonce:      []byte("12-byte-ovr3"),
+		Enabled:          false,
+		CreatedAtMs:      nowMs + 150,
+	}); !errors.Is(err, contracts.ErrConflict) {
+		t.Fatalf("expected ErrConflict when overwriting enabled totp, got %v", err)
+	}
+	// 同一步长或更小步长必须被拒绝。
+	if err := store.AdvanceTotpLastUsedStep(ctx, "u-mfa-repo", 5000); !errors.Is(err, contracts.ErrMfaCodeInvalid) {
+		t.Fatalf("expected ErrMfaCodeInvalid for replayed step, got %v", err)
+	}
+	if err := store.AdvanceTotpLastUsedStep(ctx, "u-mfa-repo", 4999); !errors.Is(err, contracts.ErrMfaCodeInvalid) {
+		t.Fatalf("expected ErrMfaCodeInvalid for older step, got %v", err)
+	}
+	// 严格更大步长放行。
+	if err := store.AdvanceTotpLastUsedStep(ctx, "u-mfa-repo", 5001); err != nil {
+		t.Fatalf("expected AdvanceTotpLastUsedStep(5001) to succeed, got %v", err)
+	}
+
+	// 2. Passkey 写入、零活跃因子约束、唯一冲突、单调 sign_count 防倒退与零计数器兼容。
+	credID := []byte{0x01, 0x02, 0x03, 0x04}
+	pk := contracts.UserPasskey{
+		ID:             "pk-1",
+		UserID:         "u-mfa-repo",
+		Label:          "Mac Touch ID",
+		CredentialID:   credID,
+		PublicKey:      []byte{0xaa, 0xbb},
+		AAGUID:         make([]byte, 16),
+		SignCount:      1,
+		Transports:     []string{"internal", "hybrid"},
+		BackupEligible: true,
+		BackupState:    false,
+		CreatedAtMs:    nowMs,
+	}
+	// 账号已启用 TOTP，以 mfa_enroll 零活跃前提写入 Passkey 必返 ErrForbidden。
+	if err := store.CreatePasskeyIfNoActiveMfa(ctx, pk); !errors.Is(err, contracts.ErrForbidden) {
+		t.Fatalf("expected ErrForbidden for CreatePasskeyIfNoActiveMfa when TOTP already enabled, got %v", err)
+	}
+	if err := store.CreatePasskey(ctx, pk); err != nil {
+		t.Fatalf("CreatePasskey failed: %v", err)
+	}
+	// credential_id 唯一约束冲突。
+	pkDup := pk
+	pkDup.ID = "pk-2"
+	if err := store.CreatePasskey(ctx, pkDup); !errors.Is(err, contracts.ErrConflict) {
+		t.Fatalf("expected ErrConflict for duplicate credential_id, got %v", err)
+	}
+	if err := store.UpdatePasskeyUsage(ctx, "pk-1", 7, true, nowMs+500); err != nil {
+		t.Fatalf("UpdatePasskeyUsage(1->7) failed: %v", err)
+	}
+	// 提交较小非零 sign_count（5）、相等 sign_count（7）或 0 均必须拒绝且库值保持 7。
+	for _, badCount := range []uint32{5, 7, 0} {
+		if err := store.UpdatePasskeyUsage(ctx, "pk-1", badCount, false, nowMs+550); !errors.Is(err, contracts.ErrUnauthorized) {
+			t.Fatalf("UpdatePasskeyUsage(7->%d) expected ErrUnauthorized, got %v", badCount, err)
+		}
+	}
+	list, err := store.ListPasskeysByUser(ctx, "u-mfa-repo")
+	if err != nil || len(list) != 1 || list[0].SignCount != 7 || !list[0].BackupState || len(list[0].Transports) != 2 {
+		t.Fatalf("unexpected passkey list after rejected regressions: %+v err=%v", list, err)
+	}
+	// 零计数器设备（old=0 && new=0）兼容放行。
+	pkZero := contracts.UserPasskey{
+		ID:             "pk-zero",
+		UserID:         "u-mfa-repo",
+		Label:          "iCloud Synced Passkey",
+		CredentialID:   []byte{0x09, 0x08, 0x07, 0x06},
+		PublicKey:      []byte{0xcc, 0xdd},
+		SignCount:      0,
+		BackupEligible: true,
+		BackupState:    true,
+		CreatedAtMs:    nowMs + 1,
+	}
+	if err := store.CreatePasskey(ctx, pkZero); err != nil {
+		t.Fatalf("CreatePasskey(zero-counter) failed: %v", err)
+	}
+	if err := store.UpdatePasskeyUsage(ctx, "pk-zero", 0, true, nowMs+600); err != nil {
+		t.Fatalf("UpdatePasskeyUsage(0->0) should be allowed for zero-counter device, got %v", err)
+	}
+
+	// 3. 恢复码替换、一次性原子消费与重放拒绝。
+	if err := store.ReplaceRecoveryCodes(ctx, "u-mfa-repo", []contracts.UserRecoveryCode{
+		{ID: "rc-1", UserID: "u-mfa-repo", CodeHash: "hash-rc-1", CreatedAtMs: nowMs},
+		{ID: "rc-2", UserID: "u-mfa-repo", CodeHash: "hash-rc-2", CreatedAtMs: nowMs},
+	}); err != nil {
+		t.Fatalf("ReplaceRecoveryCodes failed: %v", err)
+	}
+	if cnt, err := store.CountUnusedRecoveryCodes(ctx, "u-mfa-repo"); err != nil || cnt != 2 {
+		t.Fatalf("expected 2 unused recovery codes, got %d err=%v", cnt, err)
+	}
+	if err := store.ConsumeRecoveryCode(ctx, "u-mfa-repo", "hash-rc-1", nowMs+600); err != nil {
+		t.Fatalf("first ConsumeRecoveryCode failed: %v", err)
+	}
+	if err := store.ConsumeRecoveryCode(ctx, "u-mfa-repo", "hash-rc-1", nowMs+700); !errors.Is(err, contracts.ErrMfaCodeInvalid) {
+		t.Fatalf("expected ErrMfaCodeInvalid on replayed recovery code, got %v", err)
+	}
+	if cnt, err := store.CountUnusedRecoveryCodes(ctx, "u-mfa-repo"); err != nil || cnt != 1 {
+		t.Fatalf("expected 1 remaining recovery code, got %d err=%v", cnt, err)
+	}
+
+	// 4. ResetUserMFA 一次性清空 TOTP / Passkey / 恢复码。
+	if err := store.ResetUserMFA(ctx, "u-mfa-repo"); err != nil {
+		t.Fatalf("ResetUserMFA failed: %v", err)
+	}
+	if _, err := store.GetTotpFactor(ctx, "u-mfa-repo"); !errors.Is(err, contracts.ErrNotFound) {
+		t.Fatalf("expected TOTP deleted after ResetUserMFA, got %v", err)
+	}
+	if pks, err := store.ListPasskeysByUser(ctx, "u-mfa-repo"); err != nil || len(pks) != 0 {
+		t.Fatalf("expected 0 passkeys after ResetUserMFA, got %d err=%v", len(pks), err)
+	}
+	if cnt, err := store.CountUnusedRecoveryCodes(ctx, "u-mfa-repo"); err != nil || cnt != 0 {
+		t.Fatalf("expected 0 recovery codes after ResetUserMFA, got %d err=%v", cnt, err)
 	}
 }

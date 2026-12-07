@@ -153,9 +153,9 @@ func TestClosedSingleOwnerPolicyAndInitOwner(t *testing.T) {
 	}
 
 	// 正常登录与错误口令拒绝。
-	pair, err := svc.Login(ctx, "adminuser", "OwnerPass123!")
-	if err != nil || pair.AccessToken == "" || !strings.HasPrefix(pair.RefreshToken, contracts.RefreshTokenPrefix) {
-		t.Fatalf("Login failed: pair=%+v err=%v", pair, err)
+	loginRes, err := svc.Login(ctx, "adminuser", "OwnerPass123!")
+	if err != nil || loginRes.Tokens == nil || loginRes.Tokens.AccessToken == "" || !strings.HasPrefix(loginRes.Tokens.RefreshToken, contracts.RefreshTokenPrefix) {
+		t.Fatalf("Login failed: res=%+v err=%v", loginRes, err)
 	}
 	if _, err := svc.Login(ctx, "adminuser", "WrongPass999!"); !errors.Is(err, contracts.ErrUnauthorized) {
 		t.Fatalf("expected ErrUnauthorized for wrong password, got %v", err)
@@ -194,6 +194,63 @@ func TestOpenRegistrationDualUsers(t *testing.T) {
 	}
 }
 
+func TestOpenRegistrationWithMfaRequiredSkipsTokensAndRefreshTable(t *testing.T) {
+	store, err := storage.Open(config.StorageConfig{
+		Driver:     storage.DriverSQLite,
+		SQLitePath: ":memory:",
+	})
+	if err != nil {
+		t.Fatalf("open memory sqlite failed: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	signer, err := NewJWTSigner([]byte(strings.Repeat("r", 32)), 15*time.Minute)
+	if err != nil {
+		t.Fatalf("NewJWTSigner failed: %v", err)
+	}
+	svc := NewService(ServiceConfig{
+		Users:            store,
+		RefreshTokens:    store,
+		MFA:              store,
+		Signer:           signer,
+		RegistrationMode: contracts.RegistrationModeOpen,
+		MfaRequired:      true,
+		RefreshTokenTTL:  24 * time.Hour,
+		HubVersion:       "0.2.0-test",
+	})
+
+	ctx := context.Background()
+	pair, err := svc.Register(ctx, "mfa_newbie", "MfaNewbiePass1!")
+	if err != nil {
+		t.Fatalf("Register under open+mfa_required failed: %v", err)
+	}
+	if pair != nil {
+		t.Fatalf("expected nil AuthTokenPair on open registration when mfa_required=true, got %+v", pair)
+	}
+
+	// refresh_tokens 表必须保持 0 条记录。
+	rtCount, err := store.CountRefreshTokensByUser(ctx, "")
+	if err != nil {
+		t.Fatalf("CountRefreshTokensByUser failed: %v", err)
+	}
+	if rtCount != 0 {
+		t.Fatalf("expected 0 refresh_tokens rows after open registration with mfa_required=true, got %d", rtCount)
+	}
+
+	// 随后调用 Login 必须进入 mfa_setup_required=true 绑定流且不签发正式令牌。
+	loginRes, err := svc.Login(ctx, "mfa_newbie", "MfaNewbiePass1!")
+	if err != nil {
+		t.Fatalf("Login after register failed: %v", err)
+	}
+	if loginRes.Tokens != nil || !loginRes.MfaSetupRequired || loginRes.MfaRequired || loginRes.MfaToken == "" {
+		t.Fatalf("expected mfa_setup_required=true with nil tokens, got %+v", loginRes)
+	}
+	claims, err := signer.VerifyAccessToken(loginRes.MfaToken)
+	if err != nil || claims.Scope != contracts.TokenScopeMfaEnroll {
+		t.Fatalf("expected mfa_enroll scope token, claims=%+v err=%v", claims, err)
+	}
+}
+
 func TestRefreshTokenRotationAndFamilyRevocation(t *testing.T) {
 	svc, cleanup := newTestAuthService(t, contracts.RegistrationModeOpen)
 	defer cleanup()
@@ -229,7 +286,10 @@ func TestRefreshTokenRotationAndFamilyRevocation(t *testing.T) {
 	}
 
 	// 独立登录家族仍保持可用。
-	if _, err := svc.RefreshToken(ctx, otherFamily.RefreshToken); err != nil {
+	if otherFamily.Tokens == nil {
+		t.Fatalf("expected direct tokens for otherFamily in optional MFA mode")
+	}
+	if _, err := svc.RefreshToken(ctx, otherFamily.Tokens.RefreshToken); err != nil {
 		t.Fatalf("independent refresh token family should remain valid, got %v", err)
 	}
 }
@@ -270,7 +330,10 @@ func TestChangePasswordInvalidatesOldPasswordAndAllRefreshTokens(t *testing.T) {
 	if _, err := svc.RefreshToken(ctx, session1.RefreshToken); !errors.Is(err, contracts.ErrRefreshTokenReused) {
 		t.Fatalf("expected session1 refresh token revoked after password change, got %v", err)
 	}
-	if _, err := svc.RefreshToken(ctx, session2.RefreshToken); !errors.Is(err, contracts.ErrRefreshTokenReused) {
+	if session2.Tokens == nil {
+		t.Fatalf("expected direct tokens for session2 in optional MFA mode")
+	}
+	if _, err := svc.RefreshToken(ctx, session2.Tokens.RefreshToken); !errors.Is(err, contracts.ErrRefreshTokenReused) {
 		t.Fatalf("expected session2 refresh token revoked after password change, got %v", err)
 	}
 }

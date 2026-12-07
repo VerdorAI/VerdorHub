@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"net/netip"
+	"net/url"
 	"path/filepath"
 	"strings"
 	"time"
@@ -22,6 +23,10 @@ const (
 	DefaultListenAddr           = "127.0.0.1:8787"
 	DefaultAccessTokenTTL       = 15 * time.Minute
 	DefaultRefreshTokenTTL      = 30 * 24 * time.Hour
+	DefaultMfaVerifyTTL         = 5 * time.Minute
+	DefaultMfaEnrollTTL         = 10 * time.Minute
+	DefaultMfaRequired          = true
+	DefaultWebAuthnRPName       = "VerdorHub"
 	DefaultTicketTTL            = 30 * time.Second
 	DefaultPairTimeout          = 15 * time.Second
 	DefaultControlRegisterWait  = 10 * time.Second
@@ -42,6 +47,7 @@ type Config struct {
 	Server   ServerConfig   `json:"server"`
 	Storage  StorageConfig  `json:"storage"`
 	Auth     AuthConfig     `json:"auth"`
+	WebAuthn WebAuthnConfig `json:"webauthn"`
 	Relay    RelayConfig    `json:"relay"`
 	Security SecurityConfig `json:"security"`
 }
@@ -64,15 +70,28 @@ type StorageConfig struct {
 	ConnMaxLifeSecs int    `json:"conn_max_life_sec,omitempty"` // Postgres 连接最大生命周期（秒，默认 1800）
 }
 
-// AuthConfig 控制账号注册策略、JWT 签名密钥与令牌有效期。
+// AuthConfig 控制账号注册策略、强制 MFA 开关、JWT 签名密钥与令牌有效期。
 type AuthConfig struct {
 	RegistrationMode   contracts.RegistrationMode `json:"registration_mode,omitempty"`
+	MfaRequired        bool                       `json:"mfa_required"`                    // 是否强制开启二次验证（默认 true）
 	JWTSecret          string                     `json:"jwt_secret,omitempty"`            // 可选内联密钥（>= 32 字节）
 	JWTSecretFile      string                     `json:"jwt_secret_file,omitempty"`       // 默认 <data_dir>/jwt.key（0600 自动生成）
 	AccessTokenTTLSec  int64                      `json:"access_token_ttl_sec,omitempty"`  // 默认 900 秒
 	RefreshTokenTTLSec int64                      `json:"refresh_token_ttl_sec,omitempty"` // 默认 2592000 秒
 	BootstrapOwnerUser string                     `json:"-"`                               // 仅允许通过环境变量注入，不写配置文件
 	BootstrapOwnerPass string                     `json:"-"`                               // 仅允许通过环境变量注入，不写配置文件
+}
+
+// WebAuthnConfig 控制 Passkey（WebAuthn / FIDO2）依赖方参数；RPID 为空时停用 Passkey。
+type WebAuthnConfig struct {
+	RPID      string   `json:"rp_id,omitempty"`      // 依赖方域名（如 hub.example.com 或 example.com）
+	RPName    string   `json:"rp_name,omitempty"`    // 展示名称（默认 VerdorHub）
+	RPOrigins []string `json:"rp_origins,omitempty"` // 允许的完整 Origin 白名单列表
+}
+
+// Enabled 返回当前配置是否启用了 WebAuthn Passkey 能力。
+func (w WebAuthnConfig) Enabled() bool {
+	return strings.TrimSpace(w.RPID) != ""
 }
 
 // RelayConfig 控制控制通道保活、票据过期、配对超时与并发隧道配额。
@@ -86,9 +105,10 @@ type RelayConfig struct {
 	MaxFrameBytes         int64 `json:"max_frame_bytes,omitempty"`          // 默认 4 MiB
 }
 
-// SecurityConfig 控制反向代理白名单与接口限流阈值。
+// SecurityConfig 控制反向代理白名单、CORS 跨域白名单与接口限流阈值。
 type SecurityConfig struct {
 	TrustedProxies     []string `json:"trusted_proxies,omitempty"`       // 可信反代 CIDR 列表，默认空（仅信任 RemoteAddr）
+	CORSAllowedOrigins []string `json:"cors_allowed_origins,omitempty"`  // 独立 Web 跨域 Origin 精确白名单，默认空（仅同源）
 	LoginRatePerMinute int      `json:"login_rate_per_minute,omitempty"` // 每 IP 每分钟登录/注册配额
 	LoginBurst         int      `json:"login_burst,omitempty"`           // 每 IP 登录/注册突发配额
 	RelayRatePerSecond int      `json:"relay_rate_per_second,omitempty"` // 每账号每秒 OpenRelaySession 配额
@@ -111,8 +131,12 @@ func DefaultConfig(dataDir string) *Config {
 		},
 		Auth: AuthConfig{
 			RegistrationMode:   contracts.RegistrationModeClosedSingleOwner,
+			MfaRequired:        DefaultMfaRequired,
 			AccessTokenTTLSec:  int64(DefaultAccessTokenTTL.Seconds()),
 			RefreshTokenTTLSec: int64(DefaultRefreshTokenTTL.Seconds()),
+		},
+		WebAuthn: WebAuthnConfig{
+			RPName: DefaultWebAuthnRPName,
 		},
 		Relay: RelayConfig{
 			TicketTTLSec:          int64(DefaultTicketTTL.Seconds()),
@@ -255,6 +279,23 @@ func (c *Config) NormalizeAndValidate() error {
 		return fmt.Errorf("%w: auth.jwt_secret must be at least 32 bytes", contracts.ErrConfigInvalid)
 	}
 
+	c.WebAuthn.RPID = strings.TrimSpace(c.WebAuthn.RPID)
+	c.WebAuthn.RPName = strings.TrimSpace(c.WebAuthn.RPName)
+	if c.WebAuthn.RPName == "" {
+		c.WebAuthn.RPName = DefaultWebAuthnRPName
+	}
+	normalizedRPOrigins, err := normalizeAndValidateOrigins("webauthn.rp_origins", c.WebAuthn.RPOrigins)
+	if err != nil {
+		return err
+	}
+	if c.WebAuthn.RPID != "" && len(normalizedRPOrigins) == 0 {
+		if strings.Contains(c.WebAuthn.RPID, "://") || strings.ContainsAny(c.WebAuthn.RPID, "/\\ \t") {
+			return fmt.Errorf("%w: webauthn.rp_id must be a valid domain without scheme or path: %q", contracts.ErrConfigInvalid, c.WebAuthn.RPID)
+		}
+		normalizedRPOrigins = []string{"https://" + c.WebAuthn.RPID}
+	}
+	c.WebAuthn.RPOrigins = normalizedRPOrigins
+
 	if c.Relay.TicketTTLSec <= 0 {
 		c.Relay.TicketTTLSec = int64(DefaultTicketTTL.Seconds())
 	}
@@ -302,5 +343,46 @@ func (c *Config) NormalizeAndValidate() error {
 			return fmt.Errorf("%w: invalid trusted_proxies ip %q: %v", contracts.ErrConfigInvalid, entry, err)
 		}
 	}
+	normalizedCORSOrigins, err := normalizeAndValidateOrigins("security.cors_allowed_origins", c.Security.CORSAllowedOrigins)
+	if err != nil {
+		return err
+	}
+	c.Security.CORSAllowedOrigins = normalizedCORSOrigins
 	return nil
+}
+
+// ==============================
+// 私有 Origin 归一化与合法性校验
+// ==============================
+
+func normalizeAndValidateOrigins(field string, origins []string) ([]string, error) {
+	if len(origins) == 0 {
+		return nil, nil
+	}
+	out := make([]string, 0, len(origins))
+	seen := make(map[string]struct{}, len(origins))
+	for _, raw := range origins {
+		entry := strings.TrimRight(strings.TrimSpace(raw), "/")
+		if entry == "" {
+			continue
+		}
+		if entry == "*" {
+			return nil, fmt.Errorf("%w: %s does not allow wildcard \"*\"", contracts.ErrConfigInvalid, field)
+		}
+		parsed, err := url.Parse(entry)
+		if err != nil {
+			return nil, fmt.Errorf("%w: invalid %s origin %q: %v", contracts.ErrConfigInvalid, field, raw, err)
+		}
+		scheme := strings.ToLower(parsed.Scheme)
+		if (scheme != "http" && scheme != "https") || parsed.Host == "" || parsed.Path != "" || parsed.RawQuery != "" || parsed.Fragment != "" || parsed.User != nil {
+			return nil, fmt.Errorf("%w: %s origin %q must be scheme://host[:port] without path or query", contracts.ErrConfigInvalid, field, raw)
+		}
+		canonical := scheme + "://" + strings.ToLower(parsed.Host)
+		if _, dup := seen[canonical]; dup {
+			continue
+		}
+		seen[canonical] = struct{}{}
+		out = append(out, canonical)
+	}
+	return out, nil
 }

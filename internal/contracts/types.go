@@ -54,6 +54,45 @@ const (
 	UserRoleUser UserRole = "user"
 )
 
+// TokenScope 描述 JWT 令牌的作用域级别，用于服务端拦截器实施权限硬隔离。
+type TokenScope string
+
+const (
+	// TokenScopeFull 表示已完成全部认证（含必要 MFA）的正式业务会话令牌。
+	TokenScopeFull TokenScope = "full"
+	// TokenScopeMfaVerify 表示仅通过密码验证、待完成二次验证的受限临时票据。
+	TokenScopeMfaVerify TokenScope = "mfa_verify"
+	// TokenScopeMfaEnroll 表示强制 MFA 模式下尚未绑定因子、仅允许完成首次绑定的受限临时票据。
+	TokenScopeMfaEnroll TokenScope = "mfa_enroll"
+)
+
+// Valid 校验 JWT 作用域是否为受支持的枚举值。
+func (s TokenScope) Valid() bool {
+	return s == TokenScopeFull || s == TokenScopeMfaVerify || s == TokenScopeMfaEnroll
+}
+
+// MfaPolicy 描述 Hub 实例的二次验证强制策略。
+type MfaPolicy string
+
+const (
+	// MfaPolicyOptional 表示允许未绑定 MFA 的账号仅凭密码登录（已绑定者仍执行二步验证）。
+	MfaPolicyOptional MfaPolicy = "optional"
+	// MfaPolicyRequired 表示强制开启二次验证，未绑定账号须先引导绑定且禁止删空最后一个活跃因子。
+	MfaPolicyRequired MfaPolicy = "required"
+)
+
+// MfaMethod 描述账号支持或可用于当前步骤的二次验证方式。
+type MfaMethod string
+
+const (
+	// MfaMethodTotp 表示基于 RFC 6238 的 6 位动态验证码。
+	MfaMethodTotp MfaMethod = "totp"
+	// MfaMethodPasskey 表示基于 FIDO2/WebAuthn 的生物识别或安全密钥通行密钥。
+	MfaMethodPasskey MfaMethod = "passkey"
+	// MfaMethodRecoveryCode 表示一次性 8 位高熵恢复码。
+	MfaMethodRecoveryCode MfaMethod = "recovery_code"
+)
+
 // RevokeReason 表示 Hub 主动断开 Daemon 控制连接的原因码。
 type RevokeReason string
 
@@ -165,23 +204,119 @@ type ServerPolicy struct {
 	RegistrationMode RegistrationMode // 注册模式
 	OwnerInitialized bool             // 是否已存在至少一个账号（含唯一主账号）
 	HubVersion       string           // 当前服务版本号
+	MfaPolicy        MfaPolicy        // 二次验证强制策略（required / optional）
+	PasskeyEnabled   bool             // 服务端是否已配置有效 WebAuthn RP 参数
+	WebAuthnRPID     string           // 已配置的 WebAuthn RP ID（未启用时为空）
 }
 
-// AuthClaims 描述经 JWT 验签后注入请求上下文的账号身份声明。
+// AuthClaims 描述经 JWT 验签后注入请求上下文的账号身份与作用域声明。
 type AuthClaims struct {
-	UserID   string   // 账号 UUID
-	Username string   // 归一化用户名
-	Role     UserRole // 账号角色
-	TokenID  string   // JWT ID（jti）
+	UserID      string     // 账号 UUID
+	Username    string     // 归一化用户名
+	Role        UserRole   // 账号角色
+	TokenID     string     // JWT ID（jti）
+	Scope       TokenScope // 令牌作用域（full / mfa_verify / mfa_enroll）
+	ExpiresAtMs int64      // 令牌过期时间（Unix 毫秒）
 }
 
-// AuthTokenPair 描述登录、注册或刷新后签发的双令牌结果。
+// AuthTokenPair 描述登录、注册、MFA 验证通过或刷新后签发的双令牌结果。
 type AuthTokenPair struct {
-	AccessToken      string // 短期 JWT Access Token
+	AccessToken      string // 短期 JWT Access Token（scope=full）
 	AccessExpiresMs  int64  // Access Token 过期时间（Unix 毫秒）
 	RefreshToken     string // 可轮换 vhr_* Refresh Token 明文
 	RefreshExpiresMs int64  // Refresh Token 过期时间（Unix 毫秒）
 	User             User   // 对应账号基础信息（调用方不得外泄 PasswordHash）
+}
+
+// LoginResult 封装密码校验后的登录结果：免 MFA 时返回 Tokens，否则返回受限 MfaToken。
+type LoginResult struct {
+	Tokens           *AuthTokenPair // 仅免 MFA 放行时非空；需 MFA 验证或绑定时恒为 nil
+	MfaRequired      bool           // 账号已绑定 MFA，需持 MfaToken 完成二次验证
+	MfaSetupRequired bool           // 实例强制 MFA 且账号尚未绑定因子，需持 MfaToken 完成绑定
+	MfaToken         string         // 短期受限 JWT（scope=mfa_verify 或 mfa_enroll）
+	MfaExpiresMs     int64          // MfaToken 过期时间（Unix 毫秒）
+	AvailableMethods []MfaMethod    // 当前账号可用（或可绑定）的验证方式列表
+}
+
+// UserTotpFactor 对应数据库 user_totp_factors 表中的加密 TOTP 种子与防重放状态。
+type UserTotpFactor struct {
+	UserID           string // 所属账号 ID（主键）
+	SecretCiphertext []byte // AES-256-GCM 加密后的 TOTP 共享密钥密文
+	SecretNonce      []byte // AES-256-GCM 随机 12 字节 Nonce
+	Enabled          bool   // 是否已完成首次动态码确认并生效
+	LastUsedStep     int64  // 最近一次成功验证的 30 秒时间步长（防同窗口重放）
+	CreatedAtMs      int64  // 创建时间（Unix 毫秒）
+	VerifiedAtMs     int64  // 首次验证启用时间（Unix 毫秒，0 表示尚未启用）
+}
+
+// UserPasskey 对应数据库 user_passkeys 表中的 FIDO2/WebAuthn 公钥凭据记录。
+type UserPasskey struct {
+	ID             string   // Passkey 记录 UUID
+	UserID         string   // 所属账号 ID
+	Label          string   // 用户可读设备命名（如 MacBook Touch ID）
+	CredentialID   []byte   // WebAuthn 唯一凭据 ID
+	PublicKey      []byte   // COSE 编码公钥字节
+	AAGUID         []byte   // 认证器 AAGUID（可选）
+	SignCount      uint32   // 单调签名计数器（用于克隆检测）
+	Transports     []string // 支持的传输通道列表（internal/usb/nfc/ble/hybrid）
+	BackupEligible bool     // 凭据是否支持云端同步备份（BE 标志）
+	BackupState    bool     // 凭据当前是否已同步备份（BS 标志）
+	CreatedAtMs    int64    // 注册时间（Unix 毫秒）
+	LastUsedAtMs   int64    // 最近使用时间（Unix 毫秒，0 表示尚未使用）
+}
+
+// PasskeySummary 是对外展示的 Passkey 脱敏摘要信息。
+type PasskeySummary struct {
+	ID           string // Passkey 记录 UUID
+	Label        string // 设备命名
+	CreatedAtMs  int64  // 注册时间（Unix 毫秒）
+	LastUsedAtMs int64  // 最近使用时间（Unix 毫秒）
+}
+
+// UserRecoveryCode 对应数据库 user_recovery_codes 表中的一次性恢复码哈希记录。
+type UserRecoveryCode struct {
+	ID          string // 恢复码记录 UUID
+	UserID      string // 所属账号 ID
+	CodeHash    string // 归一化恢复码的 SHA-256 十六进制哈希
+	UsedAtMs    int64  // 消费时间（Unix 毫秒，0 表示尚未使用）
+	CreatedAtMs int64  // 生成时间（Unix 毫秒）
+}
+
+// MfaStatus 描述指定账号当前的二次验证绑定状态与可用验证方式。
+type MfaStatus struct {
+	MfaPolicy              MfaPolicy        // 当前实例 MFA 强制策略
+	TotpEnabled            bool             // 账号是否已启用 TOTP
+	PasskeyEnabled         bool             // 服务端是否已配置并启用 Passkey（WebAuthn）能力
+	Passkeys               []PasskeySummary // 账号名下已绑定的 Passkey 摘要列表
+	RecoveryCodesRemaining int32            // 剩余未使用的一次性恢复码数量
+	AvailableMethods       []MfaMethod      // 当前可用的二次验证方式列表
+}
+
+// TotpEnrollment 封装启动 TOTP 绑定时一次性返回给用户的密钥与 otpauth URI。
+type TotpEnrollment struct {
+	SecretBase32 string // 无填充大写 Base32 密钥（便于手动录入验证器）
+	OtpauthURI   string // 标准 otpauth://totp/... 二维码内容
+	Issuer       string // 验证器展示的发行方名称
+	AccountName  string // 验证器展示的账号名
+}
+
+// ConfirmTotpResult 封装确认 TOTP 绑定后的结果。
+type ConfirmTotpResult struct {
+	Tokens        *AuthTokenPair // 当由 mfa_enroll 令牌完成首次绑定时非空；已登录态增绑时为 nil
+	RecoveryCodes []string       // 首次启用 MFA 时一次性签发的 10 组明文恢复码
+}
+
+// PasskeyChallenge 封装启动 WebAuthn 注册或登录时返回的挑战标识与标准选项 JSON。
+type PasskeyChallenge struct {
+	ChallengeID string // 服务端一次性挑战会话 ID
+	OptionsJSON string // W3C WebAuthn CreationOptions 或 RequestOptions JSON 文本
+}
+
+// FinishPasskeyRegisterResult 封装完成 Passkey 注册后的结果。
+type FinishPasskeyRegisterResult struct {
+	Passkey       PasskeySummary // 新注册成功的 Passkey 摘要
+	Tokens        *AuthTokenPair // 当由 mfa_enroll 令牌完成首次绑定时非空；已登录态增绑时为 nil
+	RecoveryCodes []string       // 首次启用 MFA 时一次性签发的 10 组明文恢复码
 }
 
 // RelaySessionTicket 是 TicketBroker 签发的一次性双侧配对票据。

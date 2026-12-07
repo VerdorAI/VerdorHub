@@ -62,6 +62,7 @@ func TestZeroKnowledgeE2EEPenetrationAndIsolation(t *testing.T) {
 	dataDir := t.TempDir()
 	cfg := config.DefaultConfig(dataDir)
 	cfg.Storage.SQLitePath = filepath.Join(dataDir, "hub.sqlite3")
+	cfg.Auth.MfaRequired = false
 	cfg.Auth.BootstrapOwnerUser = "owner"
 	cfg.Auth.BootstrapOwnerPass = "OwnerZeroKnowledge1!"
 	cfg.Relay.HeartbeatIntervalSec = 10

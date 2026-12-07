@@ -1,0 +1,106 @@
+# Nginx 1.25+ 同域反代合并托管配置（VerdorHub 后端 + 纯静态 Web SPA 同域挂载）
+# 适用场景：单域名同时托管纯静态 Web SPA（VerdorDesktop/dist/renderer/）与 VerdorHub 服务。
+#
+# 部署前准备：
+#   1. 将 VerdorDesktop 产出的 dist/renderer/ 全部文件拷贝至 /var/www/verdor-web；
+#   2. 同域部署无需配置跨域白名单（保持 VERDOR_HUB_CORS_ALLOWED_ORIGINS 为空）；
+#   3. 若启用 Passkey 生物识别，请在 VerdorHub 配置：
+#        VERDOR_HUB_WEBAUTHN_RP_ID=hub.example.com
+#        VERDOR_HUB_WEBAUTHN_RP_NAME=VerdorHub
+#        VERDOR_HUB_WEBAUTHN_RP_ORIGINS=https://hub.example.com
+#   4. 将 hub.example.com、证书路径与 /var/www/verdor-web 替换为你的实际环境。
+
+upstream verdor_hub_backend {
+    server 127.0.0.1:8787;
+    keepalive 32;
+}
+
+server {
+    listen 443 ssl;
+    listen [::]:443 ssl;
+    http2 on;
+    server_name hub.example.com;
+
+    ssl_certificate     /etc/letsencrypt/live/hub.example.com/fullchain.pem;
+    ssl_certificate_key /etc/letsencrypt/live/hub.example.com/privkey.pem;
+    ssl_protocols       TLSv1.2 TLSv1.3;
+
+    root /var/www/verdor-web;
+    index index.html;
+
+    # 1. 健康检查
+    location = /healthz {
+        proxy_pass http://verdor_hub_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+    }
+
+    # 2. 零知识中继 WebSocket 通道（控制面与 1:1 盲转发数据面）
+    location /bridge/v1/relay/ {
+        proxy_pass http://verdor_hub_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Upgrade $http_upgrade;
+        proxy_set_header Connection "upgrade";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+
+        proxy_buffering off;
+        proxy_read_timeout 3600s;
+        proxy_send_timeout 3600s;
+    }
+
+    # 3. verdor.hub.v1 多协议 RPC 分流（原生 HTTP/2 gRPC + 浏览器 Connect-Web JSON）
+    location /verdor.hub.v1. {
+        error_page 418 = @verdor_hub_grpc;
+        if ($http_content_type ~* "^application/grpc($|[+;])") {
+            return 418;
+        }
+
+        proxy_pass http://verdor_hub_backend;
+        proxy_http_version 1.1;
+        proxy_set_header Connection "";
+        proxy_set_header Host $host;
+        proxy_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        proxy_set_header X-Forwarded-Proto $scheme;
+        proxy_read_timeout 60s;
+        proxy_send_timeout 60s;
+    }
+
+    location @verdor_hub_grpc {
+        grpc_pass grpc://verdor_hub_backend;
+        grpc_set_header Host $host;
+        grpc_set_header X-Forwarded-For $proxy_add_x_forwarded_for;
+        grpc_read_timeout 60s;
+        grpc_send_timeout 60s;
+    }
+
+    # 4. 构建产物不可变缓存（缺失直接返回 404，绝不回落至 index.html）
+    location ^~ /assets/ {
+        try_files $uri =404;
+        add_header Cache-Control "public, max-age=31536000, immutable" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    # 5. 运行期可选配置文件与 SPA 入口禁用强缓存
+    location = /hub-config.json {
+        try_files $uri =404;
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+    }
+
+    location = /index.html {
+        add_header Cache-Control "no-store" always;
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+    }
+
+    # 6. SPA 客户端路由回落（如 /hub、/nodes/$nodeId 等刷新直达）
+    location / {
+        add_header X-Content-Type-Options "nosniff" always;
+        add_header Referrer-Policy "strict-origin-when-cross-origin" always;
+        add_header X-Frame-Options "SAMEORIGIN" always;
+        try_files $uri $uri/ /index.html;
+    }
+}

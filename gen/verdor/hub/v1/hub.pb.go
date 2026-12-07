@@ -71,6 +71,109 @@ func (RegistrationMode) EnumDescriptor() ([]byte, []int) {
 	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{0}
 }
 
+// MfaPolicy 描述 Hub 实例的二次验证（MFA）强制策略。
+type MfaPolicy int32
+
+const (
+	MfaPolicy_MFA_POLICY_UNSPECIFIED MfaPolicy = 0
+	MfaPolicy_MFA_POLICY_OPTIONAL    MfaPolicy = 1
+	MfaPolicy_MFA_POLICY_REQUIRED    MfaPolicy = 2
+)
+
+// Enum value maps for MfaPolicy.
+var (
+	MfaPolicy_name = map[int32]string{
+		0: "MFA_POLICY_UNSPECIFIED",
+		1: "MFA_POLICY_OPTIONAL",
+		2: "MFA_POLICY_REQUIRED",
+	}
+	MfaPolicy_value = map[string]int32{
+		"MFA_POLICY_UNSPECIFIED": 0,
+		"MFA_POLICY_OPTIONAL":    1,
+		"MFA_POLICY_REQUIRED":    2,
+	}
+)
+
+func (x MfaPolicy) Enum() *MfaPolicy {
+	p := new(MfaPolicy)
+	*p = x
+	return p
+}
+
+func (x MfaPolicy) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MfaPolicy) Descriptor() protoreflect.EnumDescriptor {
+	return file_verdor_hub_v1_hub_proto_enumTypes[1].Descriptor()
+}
+
+func (MfaPolicy) Type() protoreflect.EnumType {
+	return &file_verdor_hub_v1_hub_proto_enumTypes[1]
+}
+
+func (x MfaPolicy) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MfaPolicy.Descriptor instead.
+func (MfaPolicy) EnumDescriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{1}
+}
+
+// MfaMethod 描述账号支持的二次验证方式。
+type MfaMethod int32
+
+const (
+	MfaMethod_MFA_METHOD_UNSPECIFIED   MfaMethod = 0
+	MfaMethod_MFA_METHOD_TOTP          MfaMethod = 1
+	MfaMethod_MFA_METHOD_PASSKEY       MfaMethod = 2
+	MfaMethod_MFA_METHOD_RECOVERY_CODE MfaMethod = 3
+)
+
+// Enum value maps for MfaMethod.
+var (
+	MfaMethod_name = map[int32]string{
+		0: "MFA_METHOD_UNSPECIFIED",
+		1: "MFA_METHOD_TOTP",
+		2: "MFA_METHOD_PASSKEY",
+		3: "MFA_METHOD_RECOVERY_CODE",
+	}
+	MfaMethod_value = map[string]int32{
+		"MFA_METHOD_UNSPECIFIED":   0,
+		"MFA_METHOD_TOTP":          1,
+		"MFA_METHOD_PASSKEY":       2,
+		"MFA_METHOD_RECOVERY_CODE": 3,
+	}
+)
+
+func (x MfaMethod) Enum() *MfaMethod {
+	p := new(MfaMethod)
+	*p = x
+	return p
+}
+
+func (x MfaMethod) String() string {
+	return protoimpl.X.EnumStringOf(x.Descriptor(), protoreflect.EnumNumber(x))
+}
+
+func (MfaMethod) Descriptor() protoreflect.EnumDescriptor {
+	return file_verdor_hub_v1_hub_proto_enumTypes[2].Descriptor()
+}
+
+func (MfaMethod) Type() protoreflect.EnumType {
+	return &file_verdor_hub_v1_hub_proto_enumTypes[2]
+}
+
+func (x MfaMethod) Number() protoreflect.EnumNumber {
+	return protoreflect.EnumNumber(x)
+}
+
+// Deprecated: Use MfaMethod.Descriptor instead.
+func (MfaMethod) EnumDescriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{2}
+}
+
 type GetServerPolicyRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	unknownFields protoimpl.UnknownFields
@@ -112,6 +215,9 @@ type GetServerPolicyResponse struct {
 	RegistrationMode RegistrationMode       `protobuf:"varint,1,opt,name=registration_mode,json=registrationMode,proto3,enum=verdor.hub.v1.RegistrationMode" json:"registration_mode,omitempty"`
 	OwnerInitialized bool                   `protobuf:"varint,2,opt,name=owner_initialized,json=ownerInitialized,proto3" json:"owner_initialized,omitempty"`
 	HubVersion       string                 `protobuf:"bytes,3,opt,name=hub_version,json=hubVersion,proto3" json:"hub_version,omitempty"`
+	MfaPolicy        MfaPolicy              `protobuf:"varint,4,opt,name=mfa_policy,json=mfaPolicy,proto3,enum=verdor.hub.v1.MfaPolicy" json:"mfa_policy,omitempty"`
+	PasskeyEnabled   bool                   `protobuf:"varint,5,opt,name=passkey_enabled,json=passkeyEnabled,proto3" json:"passkey_enabled,omitempty"`
+	WebauthnRpId     string                 `protobuf:"bytes,6,opt,name=webauthn_rp_id,json=webauthnRpId,proto3" json:"webauthn_rp_id,omitempty"`
 	unknownFields    protoimpl.UnknownFields
 	sizeCache        protoimpl.SizeCache
 }
@@ -163,6 +269,27 @@ func (x *GetServerPolicyResponse) GetOwnerInitialized() bool {
 func (x *GetServerPolicyResponse) GetHubVersion() string {
 	if x != nil {
 		return x.HubVersion
+	}
+	return ""
+}
+
+func (x *GetServerPolicyResponse) GetMfaPolicy() MfaPolicy {
+	if x != nil {
+		return x.MfaPolicy
+	}
+	return MfaPolicy_MFA_POLICY_UNSPECIFIED
+}
+
+func (x *GetServerPolicyResponse) GetPasskeyEnabled() bool {
+	if x != nil {
+		return x.PasskeyEnabled
+	}
+	return false
+}
+
+func (x *GetServerPolicyResponse) GetWebauthnRpId() string {
+	if x != nil {
+		return x.WebauthnRpId
 	}
 	return ""
 }
@@ -664,10 +791,15 @@ func (x *RegisterResponse) GetTokens() *AuthTokens {
 }
 
 type LoginResponse struct {
-	state         protoimpl.MessageState `protogen:"open.v1"`
-	Tokens        *AuthTokens            `protobuf:"bytes,1,opt,name=tokens,proto3" json:"tokens,omitempty"`
-	unknownFields protoimpl.UnknownFields
-	sizeCache     protoimpl.SizeCache
+	state            protoimpl.MessageState `protogen:"open.v1"`
+	Tokens           *AuthTokens            `protobuf:"bytes,1,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	MfaRequired      bool                   `protobuf:"varint,2,opt,name=mfa_required,json=mfaRequired,proto3" json:"mfa_required,omitempty"`
+	MfaSetupRequired bool                   `protobuf:"varint,3,opt,name=mfa_setup_required,json=mfaSetupRequired,proto3" json:"mfa_setup_required,omitempty"`
+	MfaToken         string                 `protobuf:"bytes,4,opt,name=mfa_token,json=mfaToken,proto3" json:"mfa_token,omitempty"`
+	MfaExpiresMs     int64                  `protobuf:"varint,5,opt,name=mfa_expires_ms,json=mfaExpiresMs,proto3" json:"mfa_expires_ms,omitempty"`
+	AvailableMethods []MfaMethod            `protobuf:"varint,6,rep,packed,name=available_methods,json=availableMethods,proto3,enum=verdor.hub.v1.MfaMethod" json:"available_methods,omitempty"`
+	unknownFields    protoimpl.UnknownFields
+	sizeCache        protoimpl.SizeCache
 }
 
 func (x *LoginResponse) Reset() {
@@ -703,6 +835,41 @@ func (*LoginResponse) Descriptor() ([]byte, []int) {
 func (x *LoginResponse) GetTokens() *AuthTokens {
 	if x != nil {
 		return x.Tokens
+	}
+	return nil
+}
+
+func (x *LoginResponse) GetMfaRequired() bool {
+	if x != nil {
+		return x.MfaRequired
+	}
+	return false
+}
+
+func (x *LoginResponse) GetMfaSetupRequired() bool {
+	if x != nil {
+		return x.MfaSetupRequired
+	}
+	return false
+}
+
+func (x *LoginResponse) GetMfaToken() string {
+	if x != nil {
+		return x.MfaToken
+	}
+	return ""
+}
+
+func (x *LoginResponse) GetMfaExpiresMs() int64 {
+	if x != nil {
+		return x.MfaExpiresMs
+	}
+	return 0
+}
+
+func (x *LoginResponse) GetAvailableMethods() []MfaMethod {
+	if x != nil {
+		return x.AvailableMethods
 	}
 	return nil
 }
@@ -751,6 +918,1234 @@ func (x *RefreshTokenResponse) GetTokens() *AuthTokens {
 	return nil
 }
 
+type PasskeyInfo struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PasskeyId     string                 `protobuf:"bytes,1,opt,name=passkey_id,json=passkeyId,proto3" json:"passkey_id,omitempty"`
+	Label         string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	CreatedAtMs   int64                  `protobuf:"varint,3,opt,name=created_at_ms,json=createdAtMs,proto3" json:"created_at_ms,omitempty"`
+	LastUsedAtMs  int64                  `protobuf:"varint,4,opt,name=last_used_at_ms,json=lastUsedAtMs,proto3" json:"last_used_at_ms,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *PasskeyInfo) Reset() {
+	*x = PasskeyInfo{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[14]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *PasskeyInfo) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*PasskeyInfo) ProtoMessage() {}
+
+func (x *PasskeyInfo) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[14]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use PasskeyInfo.ProtoReflect.Descriptor instead.
+func (*PasskeyInfo) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{14}
+}
+
+func (x *PasskeyInfo) GetPasskeyId() string {
+	if x != nil {
+		return x.PasskeyId
+	}
+	return ""
+}
+
+func (x *PasskeyInfo) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *PasskeyInfo) GetCreatedAtMs() int64 {
+	if x != nil {
+		return x.CreatedAtMs
+	}
+	return 0
+}
+
+func (x *PasskeyInfo) GetLastUsedAtMs() int64 {
+	if x != nil {
+		return x.LastUsedAtMs
+	}
+	return 0
+}
+
+type GetMfaStatusRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *GetMfaStatusRequest) Reset() {
+	*x = GetMfaStatusRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[15]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMfaStatusRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMfaStatusRequest) ProtoMessage() {}
+
+func (x *GetMfaStatusRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[15]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMfaStatusRequest.ProtoReflect.Descriptor instead.
+func (*GetMfaStatusRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{15}
+}
+
+type GetMfaStatusResponse struct {
+	state                  protoimpl.MessageState `protogen:"open.v1"`
+	MfaPolicy              MfaPolicy              `protobuf:"varint,1,opt,name=mfa_policy,json=mfaPolicy,proto3,enum=verdor.hub.v1.MfaPolicy" json:"mfa_policy,omitempty"`
+	TotpEnabled            bool                   `protobuf:"varint,2,opt,name=totp_enabled,json=totpEnabled,proto3" json:"totp_enabled,omitempty"`
+	PasskeyEnabled         bool                   `protobuf:"varint,3,opt,name=passkey_enabled,json=passkeyEnabled,proto3" json:"passkey_enabled,omitempty"`
+	Passkeys               []*PasskeyInfo         `protobuf:"bytes,4,rep,name=passkeys,proto3" json:"passkeys,omitempty"`
+	RecoveryCodesRemaining int32                  `protobuf:"varint,5,opt,name=recovery_codes_remaining,json=recoveryCodesRemaining,proto3" json:"recovery_codes_remaining,omitempty"`
+	AvailableMethods       []MfaMethod            `protobuf:"varint,6,rep,packed,name=available_methods,json=availableMethods,proto3,enum=verdor.hub.v1.MfaMethod" json:"available_methods,omitempty"`
+	unknownFields          protoimpl.UnknownFields
+	sizeCache              protoimpl.SizeCache
+}
+
+func (x *GetMfaStatusResponse) Reset() {
+	*x = GetMfaStatusResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[16]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *GetMfaStatusResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*GetMfaStatusResponse) ProtoMessage() {}
+
+func (x *GetMfaStatusResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[16]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use GetMfaStatusResponse.ProtoReflect.Descriptor instead.
+func (*GetMfaStatusResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{16}
+}
+
+func (x *GetMfaStatusResponse) GetMfaPolicy() MfaPolicy {
+	if x != nil {
+		return x.MfaPolicy
+	}
+	return MfaPolicy_MFA_POLICY_UNSPECIFIED
+}
+
+func (x *GetMfaStatusResponse) GetTotpEnabled() bool {
+	if x != nil {
+		return x.TotpEnabled
+	}
+	return false
+}
+
+func (x *GetMfaStatusResponse) GetPasskeyEnabled() bool {
+	if x != nil {
+		return x.PasskeyEnabled
+	}
+	return false
+}
+
+func (x *GetMfaStatusResponse) GetPasskeys() []*PasskeyInfo {
+	if x != nil {
+		return x.Passkeys
+	}
+	return nil
+}
+
+func (x *GetMfaStatusResponse) GetRecoveryCodesRemaining() int32 {
+	if x != nil {
+		return x.RecoveryCodesRemaining
+	}
+	return 0
+}
+
+func (x *GetMfaStatusResponse) GetAvailableMethods() []MfaMethod {
+	if x != nil {
+		return x.AvailableMethods
+	}
+	return nil
+}
+
+type BeginTotpEnrollRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginTotpEnrollRequest) Reset() {
+	*x = BeginTotpEnrollRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[17]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginTotpEnrollRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginTotpEnrollRequest) ProtoMessage() {}
+
+func (x *BeginTotpEnrollRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[17]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginTotpEnrollRequest.ProtoReflect.Descriptor instead.
+func (*BeginTotpEnrollRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{17}
+}
+
+type BeginTotpEnrollResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	SecretBase32  string                 `protobuf:"bytes,1,opt,name=secret_base32,json=secretBase32,proto3" json:"secret_base32,omitempty"`
+	OtpauthUri    string                 `protobuf:"bytes,2,opt,name=otpauth_uri,json=otpauthUri,proto3" json:"otpauth_uri,omitempty"`
+	Issuer        string                 `protobuf:"bytes,3,opt,name=issuer,proto3" json:"issuer,omitempty"`
+	AccountName   string                 `protobuf:"bytes,4,opt,name=account_name,json=accountName,proto3" json:"account_name,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginTotpEnrollResponse) Reset() {
+	*x = BeginTotpEnrollResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[18]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginTotpEnrollResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginTotpEnrollResponse) ProtoMessage() {}
+
+func (x *BeginTotpEnrollResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[18]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginTotpEnrollResponse.ProtoReflect.Descriptor instead.
+func (*BeginTotpEnrollResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{18}
+}
+
+func (x *BeginTotpEnrollResponse) GetSecretBase32() string {
+	if x != nil {
+		return x.SecretBase32
+	}
+	return ""
+}
+
+func (x *BeginTotpEnrollResponse) GetOtpauthUri() string {
+	if x != nil {
+		return x.OtpauthUri
+	}
+	return ""
+}
+
+func (x *BeginTotpEnrollResponse) GetIssuer() string {
+	if x != nil {
+		return x.Issuer
+	}
+	return ""
+}
+
+func (x *BeginTotpEnrollResponse) GetAccountName() string {
+	if x != nil {
+		return x.AccountName
+	}
+	return ""
+}
+
+type ConfirmTotpEnrollRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfirmTotpEnrollRequest) Reset() {
+	*x = ConfirmTotpEnrollRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[19]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfirmTotpEnrollRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfirmTotpEnrollRequest) ProtoMessage() {}
+
+func (x *ConfirmTotpEnrollRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[19]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfirmTotpEnrollRequest.ProtoReflect.Descriptor instead.
+func (*ConfirmTotpEnrollRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{19}
+}
+
+func (x *ConfirmTotpEnrollRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+type ConfirmTotpEnrollResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tokens        *AuthTokens            `protobuf:"bytes,1,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	RecoveryCodes []string               `protobuf:"bytes,2,rep,name=recovery_codes,json=recoveryCodes,proto3" json:"recovery_codes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *ConfirmTotpEnrollResponse) Reset() {
+	*x = ConfirmTotpEnrollResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[20]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *ConfirmTotpEnrollResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*ConfirmTotpEnrollResponse) ProtoMessage() {}
+
+func (x *ConfirmTotpEnrollResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[20]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use ConfirmTotpEnrollResponse.ProtoReflect.Descriptor instead.
+func (*ConfirmTotpEnrollResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{20}
+}
+
+func (x *ConfirmTotpEnrollResponse) GetTokens() *AuthTokens {
+	if x != nil {
+		return x.Tokens
+	}
+	return nil
+}
+
+func (x *ConfirmTotpEnrollResponse) GetRecoveryCodes() []string {
+	if x != nil {
+		return x.RecoveryCodes
+	}
+	return nil
+}
+
+type DisableTotpRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CurrentPassword string                 `protobuf:"bytes,1,opt,name=current_password,json=currentPassword,proto3" json:"current_password,omitempty"`
+	TotpCode        string                 `protobuf:"bytes,2,opt,name=totp_code,json=totpCode,proto3" json:"totp_code,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *DisableTotpRequest) Reset() {
+	*x = DisableTotpRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[21]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DisableTotpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DisableTotpRequest) ProtoMessage() {}
+
+func (x *DisableTotpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[21]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DisableTotpRequest.ProtoReflect.Descriptor instead.
+func (*DisableTotpRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{21}
+}
+
+func (x *DisableTotpRequest) GetCurrentPassword() string {
+	if x != nil {
+		return x.CurrentPassword
+	}
+	return ""
+}
+
+func (x *DisableTotpRequest) GetTotpCode() string {
+	if x != nil {
+		return x.TotpCode
+	}
+	return ""
+}
+
+type DisableTotpResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DisableTotpResponse) Reset() {
+	*x = DisableTotpResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[22]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DisableTotpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DisableTotpResponse) ProtoMessage() {}
+
+func (x *DisableTotpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[22]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DisableTotpResponse.ProtoReflect.Descriptor instead.
+func (*DisableTotpResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{22}
+}
+
+type VerifyTotpRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyTotpRequest) Reset() {
+	*x = VerifyTotpRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[23]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyTotpRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyTotpRequest) ProtoMessage() {}
+
+func (x *VerifyTotpRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[23]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyTotpRequest.ProtoReflect.Descriptor instead.
+func (*VerifyTotpRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{23}
+}
+
+func (x *VerifyTotpRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+type VerifyTotpResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tokens        *AuthTokens            `protobuf:"bytes,1,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyTotpResponse) Reset() {
+	*x = VerifyTotpResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[24]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyTotpResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyTotpResponse) ProtoMessage() {}
+
+func (x *VerifyTotpResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[24]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyTotpResponse.ProtoReflect.Descriptor instead.
+func (*VerifyTotpResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{24}
+}
+
+func (x *VerifyTotpResponse) GetTokens() *AuthTokens {
+	if x != nil {
+		return x.Tokens
+	}
+	return nil
+}
+
+type VerifyRecoveryCodeRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Code          string                 `protobuf:"bytes,1,opt,name=code,proto3" json:"code,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyRecoveryCodeRequest) Reset() {
+	*x = VerifyRecoveryCodeRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[25]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyRecoveryCodeRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyRecoveryCodeRequest) ProtoMessage() {}
+
+func (x *VerifyRecoveryCodeRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[25]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyRecoveryCodeRequest.ProtoReflect.Descriptor instead.
+func (*VerifyRecoveryCodeRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{25}
+}
+
+func (x *VerifyRecoveryCodeRequest) GetCode() string {
+	if x != nil {
+		return x.Code
+	}
+	return ""
+}
+
+type VerifyRecoveryCodeResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tokens        *AuthTokens            `protobuf:"bytes,1,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *VerifyRecoveryCodeResponse) Reset() {
+	*x = VerifyRecoveryCodeResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[26]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *VerifyRecoveryCodeResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*VerifyRecoveryCodeResponse) ProtoMessage() {}
+
+func (x *VerifyRecoveryCodeResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[26]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use VerifyRecoveryCodeResponse.ProtoReflect.Descriptor instead.
+func (*VerifyRecoveryCodeResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{26}
+}
+
+func (x *VerifyRecoveryCodeResponse) GetTokens() *AuthTokens {
+	if x != nil {
+		return x.Tokens
+	}
+	return nil
+}
+
+type BeginPasskeyRegisterRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginPasskeyRegisterRequest) Reset() {
+	*x = BeginPasskeyRegisterRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[27]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginPasskeyRegisterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginPasskeyRegisterRequest) ProtoMessage() {}
+
+func (x *BeginPasskeyRegisterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[27]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginPasskeyRegisterRequest.ProtoReflect.Descriptor instead.
+func (*BeginPasskeyRegisterRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{27}
+}
+
+func (x *BeginPasskeyRegisterRequest) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+type BeginPasskeyRegisterResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChallengeId   string                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	OptionsJson   string                 `protobuf:"bytes,2,opt,name=options_json,json=optionsJson,proto3" json:"options_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginPasskeyRegisterResponse) Reset() {
+	*x = BeginPasskeyRegisterResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[28]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginPasskeyRegisterResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginPasskeyRegisterResponse) ProtoMessage() {}
+
+func (x *BeginPasskeyRegisterResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[28]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginPasskeyRegisterResponse.ProtoReflect.Descriptor instead.
+func (*BeginPasskeyRegisterResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{28}
+}
+
+func (x *BeginPasskeyRegisterResponse) GetChallengeId() string {
+	if x != nil {
+		return x.ChallengeId
+	}
+	return ""
+}
+
+func (x *BeginPasskeyRegisterResponse) GetOptionsJson() string {
+	if x != nil {
+		return x.OptionsJson
+	}
+	return ""
+}
+
+type FinishPasskeyRegisterRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ChallengeId    string                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	Label          string                 `protobuf:"bytes,2,opt,name=label,proto3" json:"label,omitempty"`
+	CredentialJson string                 `protobuf:"bytes,3,opt,name=credential_json,json=credentialJson,proto3" json:"credential_json,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *FinishPasskeyRegisterRequest) Reset() {
+	*x = FinishPasskeyRegisterRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[29]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishPasskeyRegisterRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishPasskeyRegisterRequest) ProtoMessage() {}
+
+func (x *FinishPasskeyRegisterRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[29]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishPasskeyRegisterRequest.ProtoReflect.Descriptor instead.
+func (*FinishPasskeyRegisterRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{29}
+}
+
+func (x *FinishPasskeyRegisterRequest) GetChallengeId() string {
+	if x != nil {
+		return x.ChallengeId
+	}
+	return ""
+}
+
+func (x *FinishPasskeyRegisterRequest) GetLabel() string {
+	if x != nil {
+		return x.Label
+	}
+	return ""
+}
+
+func (x *FinishPasskeyRegisterRequest) GetCredentialJson() string {
+	if x != nil {
+		return x.CredentialJson
+	}
+	return ""
+}
+
+type FinishPasskeyRegisterResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Passkey       *PasskeyInfo           `protobuf:"bytes,1,opt,name=passkey,proto3" json:"passkey,omitempty"`
+	Tokens        *AuthTokens            `protobuf:"bytes,2,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	RecoveryCodes []string               `protobuf:"bytes,3,rep,name=recovery_codes,json=recoveryCodes,proto3" json:"recovery_codes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishPasskeyRegisterResponse) Reset() {
+	*x = FinishPasskeyRegisterResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[30]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishPasskeyRegisterResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishPasskeyRegisterResponse) ProtoMessage() {}
+
+func (x *FinishPasskeyRegisterResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[30]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishPasskeyRegisterResponse.ProtoReflect.Descriptor instead.
+func (*FinishPasskeyRegisterResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{30}
+}
+
+func (x *FinishPasskeyRegisterResponse) GetPasskey() *PasskeyInfo {
+	if x != nil {
+		return x.Passkey
+	}
+	return nil
+}
+
+func (x *FinishPasskeyRegisterResponse) GetTokens() *AuthTokens {
+	if x != nil {
+		return x.Tokens
+	}
+	return nil
+}
+
+func (x *FinishPasskeyRegisterResponse) GetRecoveryCodes() []string {
+	if x != nil {
+		return x.RecoveryCodes
+	}
+	return nil
+}
+
+type BeginPasskeyLoginRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginPasskeyLoginRequest) Reset() {
+	*x = BeginPasskeyLoginRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[31]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginPasskeyLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginPasskeyLoginRequest) ProtoMessage() {}
+
+func (x *BeginPasskeyLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[31]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginPasskeyLoginRequest.ProtoReflect.Descriptor instead.
+func (*BeginPasskeyLoginRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{31}
+}
+
+type BeginPasskeyLoginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	ChallengeId   string                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	OptionsJson   string                 `protobuf:"bytes,2,opt,name=options_json,json=optionsJson,proto3" json:"options_json,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *BeginPasskeyLoginResponse) Reset() {
+	*x = BeginPasskeyLoginResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[32]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *BeginPasskeyLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*BeginPasskeyLoginResponse) ProtoMessage() {}
+
+func (x *BeginPasskeyLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[32]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use BeginPasskeyLoginResponse.ProtoReflect.Descriptor instead.
+func (*BeginPasskeyLoginResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{32}
+}
+
+func (x *BeginPasskeyLoginResponse) GetChallengeId() string {
+	if x != nil {
+		return x.ChallengeId
+	}
+	return ""
+}
+
+func (x *BeginPasskeyLoginResponse) GetOptionsJson() string {
+	if x != nil {
+		return x.OptionsJson
+	}
+	return ""
+}
+
+type FinishPasskeyLoginRequest struct {
+	state          protoimpl.MessageState `protogen:"open.v1"`
+	ChallengeId    string                 `protobuf:"bytes,1,opt,name=challenge_id,json=challengeId,proto3" json:"challenge_id,omitempty"`
+	CredentialJson string                 `protobuf:"bytes,2,opt,name=credential_json,json=credentialJson,proto3" json:"credential_json,omitempty"`
+	unknownFields  protoimpl.UnknownFields
+	sizeCache      protoimpl.SizeCache
+}
+
+func (x *FinishPasskeyLoginRequest) Reset() {
+	*x = FinishPasskeyLoginRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[33]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishPasskeyLoginRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishPasskeyLoginRequest) ProtoMessage() {}
+
+func (x *FinishPasskeyLoginRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[33]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishPasskeyLoginRequest.ProtoReflect.Descriptor instead.
+func (*FinishPasskeyLoginRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{33}
+}
+
+func (x *FinishPasskeyLoginRequest) GetChallengeId() string {
+	if x != nil {
+		return x.ChallengeId
+	}
+	return ""
+}
+
+func (x *FinishPasskeyLoginRequest) GetCredentialJson() string {
+	if x != nil {
+		return x.CredentialJson
+	}
+	return ""
+}
+
+type FinishPasskeyLoginResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	Tokens        *AuthTokens            `protobuf:"bytes,1,opt,name=tokens,proto3" json:"tokens,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *FinishPasskeyLoginResponse) Reset() {
+	*x = FinishPasskeyLoginResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[34]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *FinishPasskeyLoginResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*FinishPasskeyLoginResponse) ProtoMessage() {}
+
+func (x *FinishPasskeyLoginResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[34]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use FinishPasskeyLoginResponse.ProtoReflect.Descriptor instead.
+func (*FinishPasskeyLoginResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{34}
+}
+
+func (x *FinishPasskeyLoginResponse) GetTokens() *AuthTokens {
+	if x != nil {
+		return x.Tokens
+	}
+	return nil
+}
+
+type DeletePasskeyRequest struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	PasskeyId     string                 `protobuf:"bytes,1,opt,name=passkey_id,json=passkeyId,proto3" json:"passkey_id,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeletePasskeyRequest) Reset() {
+	*x = DeletePasskeyRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[35]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeletePasskeyRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeletePasskeyRequest) ProtoMessage() {}
+
+func (x *DeletePasskeyRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[35]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeletePasskeyRequest.ProtoReflect.Descriptor instead.
+func (*DeletePasskeyRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{35}
+}
+
+func (x *DeletePasskeyRequest) GetPasskeyId() string {
+	if x != nil {
+		return x.PasskeyId
+	}
+	return ""
+}
+
+type DeletePasskeyResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *DeletePasskeyResponse) Reset() {
+	*x = DeletePasskeyResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[36]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *DeletePasskeyResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*DeletePasskeyResponse) ProtoMessage() {}
+
+func (x *DeletePasskeyResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[36]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use DeletePasskeyResponse.ProtoReflect.Descriptor instead.
+func (*DeletePasskeyResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{36}
+}
+
+type RegenerateRecoveryCodesRequest struct {
+	state           protoimpl.MessageState `protogen:"open.v1"`
+	CurrentPassword string                 `protobuf:"bytes,1,opt,name=current_password,json=currentPassword,proto3" json:"current_password,omitempty"`
+	TotpCode        string                 `protobuf:"bytes,2,opt,name=totp_code,json=totpCode,proto3" json:"totp_code,omitempty"`
+	unknownFields   protoimpl.UnknownFields
+	sizeCache       protoimpl.SizeCache
+}
+
+func (x *RegenerateRecoveryCodesRequest) Reset() {
+	*x = RegenerateRecoveryCodesRequest{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[37]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegenerateRecoveryCodesRequest) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegenerateRecoveryCodesRequest) ProtoMessage() {}
+
+func (x *RegenerateRecoveryCodesRequest) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[37]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegenerateRecoveryCodesRequest.ProtoReflect.Descriptor instead.
+func (*RegenerateRecoveryCodesRequest) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{37}
+}
+
+func (x *RegenerateRecoveryCodesRequest) GetCurrentPassword() string {
+	if x != nil {
+		return x.CurrentPassword
+	}
+	return ""
+}
+
+func (x *RegenerateRecoveryCodesRequest) GetTotpCode() string {
+	if x != nil {
+		return x.TotpCode
+	}
+	return ""
+}
+
+type RegenerateRecoveryCodesResponse struct {
+	state         protoimpl.MessageState `protogen:"open.v1"`
+	RecoveryCodes []string               `protobuf:"bytes,1,rep,name=recovery_codes,json=recoveryCodes,proto3" json:"recovery_codes,omitempty"`
+	unknownFields protoimpl.UnknownFields
+	sizeCache     protoimpl.SizeCache
+}
+
+func (x *RegenerateRecoveryCodesResponse) Reset() {
+	*x = RegenerateRecoveryCodesResponse{}
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[38]
+	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+	ms.StoreMessageInfo(mi)
+}
+
+func (x *RegenerateRecoveryCodesResponse) String() string {
+	return protoimpl.X.MessageStringOf(x)
+}
+
+func (*RegenerateRecoveryCodesResponse) ProtoMessage() {}
+
+func (x *RegenerateRecoveryCodesResponse) ProtoReflect() protoreflect.Message {
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[38]
+	if x != nil {
+		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
+		if ms.LoadMessageInfo() == nil {
+			ms.StoreMessageInfo(mi)
+		}
+		return ms
+	}
+	return mi.MessageOf(x)
+}
+
+// Deprecated: Use RegenerateRecoveryCodesResponse.ProtoReflect.Descriptor instead.
+func (*RegenerateRecoveryCodesResponse) Descriptor() ([]byte, []int) {
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{38}
+}
+
+func (x *RegenerateRecoveryCodesResponse) GetRecoveryCodes() []string {
+	if x != nil {
+		return x.RecoveryCodes
+	}
+	return nil
+}
+
 type CreateRelayTokenRequest struct {
 	state         protoimpl.MessageState `protogen:"open.v1"`
 	Label         string                 `protobuf:"bytes,1,opt,name=label,proto3" json:"label,omitempty"`
@@ -761,7 +2156,7 @@ type CreateRelayTokenRequest struct {
 
 func (x *CreateRelayTokenRequest) Reset() {
 	*x = CreateRelayTokenRequest{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[14]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[39]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -773,7 +2168,7 @@ func (x *CreateRelayTokenRequest) String() string {
 func (*CreateRelayTokenRequest) ProtoMessage() {}
 
 func (x *CreateRelayTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[14]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[39]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -786,7 +2181,7 @@ func (x *CreateRelayTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRelayTokenRequest.ProtoReflect.Descriptor instead.
 func (*CreateRelayTokenRequest) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{14}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{39}
 }
 
 func (x *CreateRelayTokenRequest) GetLabel() string {
@@ -818,7 +2213,7 @@ type RelayTokenInfo struct {
 
 func (x *RelayTokenInfo) Reset() {
 	*x = RelayTokenInfo{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[15]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[40]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -830,7 +2225,7 @@ func (x *RelayTokenInfo) String() string {
 func (*RelayTokenInfo) ProtoMessage() {}
 
 func (x *RelayTokenInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[15]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[40]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -843,7 +2238,7 @@ func (x *RelayTokenInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RelayTokenInfo.ProtoReflect.Descriptor instead.
 func (*RelayTokenInfo) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{15}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{40}
 }
 
 func (x *RelayTokenInfo) GetTokenId() string {
@@ -905,7 +2300,7 @@ type CreateRelayTokenResponse struct {
 
 func (x *CreateRelayTokenResponse) Reset() {
 	*x = CreateRelayTokenResponse{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[16]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[41]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -917,7 +2312,7 @@ func (x *CreateRelayTokenResponse) String() string {
 func (*CreateRelayTokenResponse) ProtoMessage() {}
 
 func (x *CreateRelayTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[16]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[41]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -930,7 +2325,7 @@ func (x *CreateRelayTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use CreateRelayTokenResponse.ProtoReflect.Descriptor instead.
 func (*CreateRelayTokenResponse) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{16}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{41}
 }
 
 func (x *CreateRelayTokenResponse) GetToken() *RelayTokenInfo {
@@ -955,7 +2350,7 @@ type ListRelayTokensRequest struct {
 
 func (x *ListRelayTokensRequest) Reset() {
 	*x = ListRelayTokensRequest{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[17]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[42]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -967,7 +2362,7 @@ func (x *ListRelayTokensRequest) String() string {
 func (*ListRelayTokensRequest) ProtoMessage() {}
 
 func (x *ListRelayTokensRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[17]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[42]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -980,7 +2375,7 @@ func (x *ListRelayTokensRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRelayTokensRequest.ProtoReflect.Descriptor instead.
 func (*ListRelayTokensRequest) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{17}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{42}
 }
 
 type ListRelayTokensResponse struct {
@@ -992,7 +2387,7 @@ type ListRelayTokensResponse struct {
 
 func (x *ListRelayTokensResponse) Reset() {
 	*x = ListRelayTokensResponse{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[18]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[43]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1004,7 +2399,7 @@ func (x *ListRelayTokensResponse) String() string {
 func (*ListRelayTokensResponse) ProtoMessage() {}
 
 func (x *ListRelayTokensResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[18]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[43]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1017,7 +2412,7 @@ func (x *ListRelayTokensResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListRelayTokensResponse.ProtoReflect.Descriptor instead.
 func (*ListRelayTokensResponse) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{18}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{43}
 }
 
 func (x *ListRelayTokensResponse) GetTokens() []*RelayTokenInfo {
@@ -1036,7 +2431,7 @@ type RevokeRelayTokenRequest struct {
 
 func (x *RevokeRelayTokenRequest) Reset() {
 	*x = RevokeRelayTokenRequest{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[19]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[44]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1048,7 +2443,7 @@ func (x *RevokeRelayTokenRequest) String() string {
 func (*RevokeRelayTokenRequest) ProtoMessage() {}
 
 func (x *RevokeRelayTokenRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[19]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[44]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1061,7 +2456,7 @@ func (x *RevokeRelayTokenRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeRelayTokenRequest.ProtoReflect.Descriptor instead.
 func (*RevokeRelayTokenRequest) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{19}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{44}
 }
 
 func (x *RevokeRelayTokenRequest) GetTokenId() string {
@@ -1079,7 +2474,7 @@ type RevokeRelayTokenResponse struct {
 
 func (x *RevokeRelayTokenResponse) Reset() {
 	*x = RevokeRelayTokenResponse{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[20]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[45]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1091,7 +2486,7 @@ func (x *RevokeRelayTokenResponse) String() string {
 func (*RevokeRelayTokenResponse) ProtoMessage() {}
 
 func (x *RevokeRelayTokenResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[20]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[45]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1104,7 +2499,7 @@ func (x *RevokeRelayTokenResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RevokeRelayTokenResponse.ProtoReflect.Descriptor instead.
 func (*RevokeRelayTokenResponse) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{20}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{45}
 }
 
 type ListMyNodesRequest struct {
@@ -1115,7 +2510,7 @@ type ListMyNodesRequest struct {
 
 func (x *ListMyNodesRequest) Reset() {
 	*x = ListMyNodesRequest{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[21]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[46]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1127,7 +2522,7 @@ func (x *ListMyNodesRequest) String() string {
 func (*ListMyNodesRequest) ProtoMessage() {}
 
 func (x *ListMyNodesRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[21]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[46]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1140,7 +2535,7 @@ func (x *ListMyNodesRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyNodesRequest.ProtoReflect.Descriptor instead.
 func (*ListMyNodesRequest) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{21}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{46}
 }
 
 type NodeInfo struct {
@@ -1159,7 +2554,7 @@ type NodeInfo struct {
 
 func (x *NodeInfo) Reset() {
 	*x = NodeInfo{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[22]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[47]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1171,7 +2566,7 @@ func (x *NodeInfo) String() string {
 func (*NodeInfo) ProtoMessage() {}
 
 func (x *NodeInfo) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[22]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[47]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1184,7 +2579,7 @@ func (x *NodeInfo) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use NodeInfo.ProtoReflect.Descriptor instead.
 func (*NodeInfo) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{22}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{47}
 }
 
 func (x *NodeInfo) GetDaemonId() string {
@@ -1252,7 +2647,7 @@ type ListMyNodesResponse struct {
 
 func (x *ListMyNodesResponse) Reset() {
 	*x = ListMyNodesResponse{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[23]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[48]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1264,7 +2659,7 @@ func (x *ListMyNodesResponse) String() string {
 func (*ListMyNodesResponse) ProtoMessage() {}
 
 func (x *ListMyNodesResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[23]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[48]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1277,7 +2672,7 @@ func (x *ListMyNodesResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use ListMyNodesResponse.ProtoReflect.Descriptor instead.
 func (*ListMyNodesResponse) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{23}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{48}
 }
 
 func (x *ListMyNodesResponse) GetNodes() []*NodeInfo {
@@ -1296,7 +2691,7 @@ type RemoveMyNodeRequest struct {
 
 func (x *RemoveMyNodeRequest) Reset() {
 	*x = RemoveMyNodeRequest{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[24]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[49]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1308,7 +2703,7 @@ func (x *RemoveMyNodeRequest) String() string {
 func (*RemoveMyNodeRequest) ProtoMessage() {}
 
 func (x *RemoveMyNodeRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[24]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[49]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1321,7 +2716,7 @@ func (x *RemoveMyNodeRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveMyNodeRequest.ProtoReflect.Descriptor instead.
 func (*RemoveMyNodeRequest) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{24}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{49}
 }
 
 func (x *RemoveMyNodeRequest) GetDaemonId() string {
@@ -1339,7 +2734,7 @@ type RemoveMyNodeResponse struct {
 
 func (x *RemoveMyNodeResponse) Reset() {
 	*x = RemoveMyNodeResponse{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[25]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[50]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1351,7 +2746,7 @@ func (x *RemoveMyNodeResponse) String() string {
 func (*RemoveMyNodeResponse) ProtoMessage() {}
 
 func (x *RemoveMyNodeResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[25]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[50]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1364,7 +2759,7 @@ func (x *RemoveMyNodeResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use RemoveMyNodeResponse.ProtoReflect.Descriptor instead.
 func (*RemoveMyNodeResponse) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{25}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{50}
 }
 
 type OpenRelaySessionRequest struct {
@@ -1376,7 +2771,7 @@ type OpenRelaySessionRequest struct {
 
 func (x *OpenRelaySessionRequest) Reset() {
 	*x = OpenRelaySessionRequest{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[26]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[51]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1388,7 +2783,7 @@ func (x *OpenRelaySessionRequest) String() string {
 func (*OpenRelaySessionRequest) ProtoMessage() {}
 
 func (x *OpenRelaySessionRequest) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[26]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[51]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1401,7 +2796,7 @@ func (x *OpenRelaySessionRequest) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenRelaySessionRequest.ProtoReflect.Descriptor instead.
 func (*OpenRelaySessionRequest) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{26}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{51}
 }
 
 func (x *OpenRelaySessionRequest) GetDaemonId() string {
@@ -1425,7 +2820,7 @@ type OpenRelaySessionResponse struct {
 
 func (x *OpenRelaySessionResponse) Reset() {
 	*x = OpenRelaySessionResponse{}
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[27]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[52]
 	ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 	ms.StoreMessageInfo(mi)
 }
@@ -1437,7 +2832,7 @@ func (x *OpenRelaySessionResponse) String() string {
 func (*OpenRelaySessionResponse) ProtoMessage() {}
 
 func (x *OpenRelaySessionResponse) ProtoReflect() protoreflect.Message {
-	mi := &file_verdor_hub_v1_hub_proto_msgTypes[27]
+	mi := &file_verdor_hub_v1_hub_proto_msgTypes[52]
 	if x != nil {
 		ms := protoimpl.X.MessageStateOf(protoimpl.Pointer(x))
 		if ms.LoadMessageInfo() == nil {
@@ -1450,7 +2845,7 @@ func (x *OpenRelaySessionResponse) ProtoReflect() protoreflect.Message {
 
 // Deprecated: Use OpenRelaySessionResponse.ProtoReflect.Descriptor instead.
 func (*OpenRelaySessionResponse) Descriptor() ([]byte, []int) {
-	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{27}
+	return file_verdor_hub_v1_hub_proto_rawDescGZIP(), []int{52}
 }
 
 func (x *OpenRelaySessionResponse) GetSessionId() string {
@@ -1500,12 +2895,16 @@ var File_verdor_hub_v1_hub_proto protoreflect.FileDescriptor
 const file_verdor_hub_v1_hub_proto_rawDesc = "" +
 	"\n" +
 	"\x17verdor/hub/v1/hub.proto\x12\rverdor.hub.v1\"\x18\n" +
-	"\x16GetServerPolicyRequest\"\xb5\x01\n" +
+	"\x16GetServerPolicyRequest\"\xbd\x02\n" +
 	"\x17GetServerPolicyResponse\x12L\n" +
 	"\x11registration_mode\x18\x01 \x01(\x0e2\x1f.verdor.hub.v1.RegistrationModeR\x10registrationMode\x12+\n" +
 	"\x11owner_initialized\x18\x02 \x01(\bR\x10ownerInitialized\x12\x1f\n" +
 	"\vhub_version\x18\x03 \x01(\tR\n" +
-	"hubVersion\"I\n" +
+	"hubVersion\x127\n" +
+	"\n" +
+	"mfa_policy\x18\x04 \x01(\x0e2\x18.verdor.hub.v1.MfaPolicyR\tmfaPolicy\x12'\n" +
+	"\x0fpasskey_enabled\x18\x05 \x01(\bR\x0epasskeyEnabled\x12$\n" +
+	"\x0ewebauthn_rp_id\x18\x06 \x01(\tR\fwebauthnRpId\"I\n" +
 	"\x0fRegisterRequest\x12\x1a\n" +
 	"\busername\x18\x01 \x01(\tR\busername\x12\x1a\n" +
 	"\bpassword\x18\x02 \x01(\tR\bpassword\"F\n" +
@@ -1533,11 +2932,86 @@ const file_verdor_hub_v1_hub_proto_rawDesc = "" +
 	"\x12refresh_expires_ms\x18\x04 \x01(\x03R\x10refreshExpiresMs\x12.\n" +
 	"\x04user\x18\x05 \x01(\v2\x1a.verdor.hub.v1.UserProfileR\x04user\"E\n" +
 	"\x10RegisterResponse\x121\n" +
-	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"B\n" +
+	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"\x9d\x02\n" +
 	"\rLoginResponse\x121\n" +
-	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"I\n" +
+	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\x12!\n" +
+	"\fmfa_required\x18\x02 \x01(\bR\vmfaRequired\x12,\n" +
+	"\x12mfa_setup_required\x18\x03 \x01(\bR\x10mfaSetupRequired\x12\x1b\n" +
+	"\tmfa_token\x18\x04 \x01(\tR\bmfaToken\x12$\n" +
+	"\x0emfa_expires_ms\x18\x05 \x01(\x03R\fmfaExpiresMs\x12E\n" +
+	"\x11available_methods\x18\x06 \x03(\x0e2\x18.verdor.hub.v1.MfaMethodR\x10availableMethods\"I\n" +
 	"\x14RefreshTokenResponse\x121\n" +
-	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"U\n" +
+	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"\x8d\x01\n" +
+	"\vPasskeyInfo\x12\x1d\n" +
+	"\n" +
+	"passkey_id\x18\x01 \x01(\tR\tpasskeyId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12\"\n" +
+	"\rcreated_at_ms\x18\x03 \x01(\x03R\vcreatedAtMs\x12%\n" +
+	"\x0flast_used_at_ms\x18\x04 \x01(\x03R\flastUsedAtMs\"\x15\n" +
+	"\x13GetMfaStatusRequest\"\xd4\x02\n" +
+	"\x14GetMfaStatusResponse\x127\n" +
+	"\n" +
+	"mfa_policy\x18\x01 \x01(\x0e2\x18.verdor.hub.v1.MfaPolicyR\tmfaPolicy\x12!\n" +
+	"\ftotp_enabled\x18\x02 \x01(\bR\vtotpEnabled\x12'\n" +
+	"\x0fpasskey_enabled\x18\x03 \x01(\bR\x0epasskeyEnabled\x126\n" +
+	"\bpasskeys\x18\x04 \x03(\v2\x1a.verdor.hub.v1.PasskeyInfoR\bpasskeys\x128\n" +
+	"\x18recovery_codes_remaining\x18\x05 \x01(\x05R\x16recoveryCodesRemaining\x12E\n" +
+	"\x11available_methods\x18\x06 \x03(\x0e2\x18.verdor.hub.v1.MfaMethodR\x10availableMethods\"\x18\n" +
+	"\x16BeginTotpEnrollRequest\"\x9a\x01\n" +
+	"\x17BeginTotpEnrollResponse\x12#\n" +
+	"\rsecret_base32\x18\x01 \x01(\tR\fsecretBase32\x12\x1f\n" +
+	"\votpauth_uri\x18\x02 \x01(\tR\n" +
+	"otpauthUri\x12\x16\n" +
+	"\x06issuer\x18\x03 \x01(\tR\x06issuer\x12!\n" +
+	"\faccount_name\x18\x04 \x01(\tR\vaccountName\".\n" +
+	"\x18ConfirmTotpEnrollRequest\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\"u\n" +
+	"\x19ConfirmTotpEnrollResponse\x121\n" +
+	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\x12%\n" +
+	"\x0erecovery_codes\x18\x02 \x03(\tR\rrecoveryCodes\"\\\n" +
+	"\x12DisableTotpRequest\x12)\n" +
+	"\x10current_password\x18\x01 \x01(\tR\x0fcurrentPassword\x12\x1b\n" +
+	"\ttotp_code\x18\x02 \x01(\tR\btotpCode\"\x15\n" +
+	"\x13DisableTotpResponse\"'\n" +
+	"\x11VerifyTotpRequest\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\"G\n" +
+	"\x12VerifyTotpResponse\x121\n" +
+	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"/\n" +
+	"\x19VerifyRecoveryCodeRequest\x12\x12\n" +
+	"\x04code\x18\x01 \x01(\tR\x04code\"O\n" +
+	"\x1aVerifyRecoveryCodeResponse\x121\n" +
+	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"3\n" +
+	"\x1bBeginPasskeyRegisterRequest\x12\x14\n" +
+	"\x05label\x18\x01 \x01(\tR\x05label\"d\n" +
+	"\x1cBeginPasskeyRegisterResponse\x12!\n" +
+	"\fchallenge_id\x18\x01 \x01(\tR\vchallengeId\x12!\n" +
+	"\foptions_json\x18\x02 \x01(\tR\voptionsJson\"\x80\x01\n" +
+	"\x1cFinishPasskeyRegisterRequest\x12!\n" +
+	"\fchallenge_id\x18\x01 \x01(\tR\vchallengeId\x12\x14\n" +
+	"\x05label\x18\x02 \x01(\tR\x05label\x12'\n" +
+	"\x0fcredential_json\x18\x03 \x01(\tR\x0ecredentialJson\"\xaf\x01\n" +
+	"\x1dFinishPasskeyRegisterResponse\x124\n" +
+	"\apasskey\x18\x01 \x01(\v2\x1a.verdor.hub.v1.PasskeyInfoR\apasskey\x121\n" +
+	"\x06tokens\x18\x02 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\x12%\n" +
+	"\x0erecovery_codes\x18\x03 \x03(\tR\rrecoveryCodes\"\x1a\n" +
+	"\x18BeginPasskeyLoginRequest\"a\n" +
+	"\x19BeginPasskeyLoginResponse\x12!\n" +
+	"\fchallenge_id\x18\x01 \x01(\tR\vchallengeId\x12!\n" +
+	"\foptions_json\x18\x02 \x01(\tR\voptionsJson\"g\n" +
+	"\x19FinishPasskeyLoginRequest\x12!\n" +
+	"\fchallenge_id\x18\x01 \x01(\tR\vchallengeId\x12'\n" +
+	"\x0fcredential_json\x18\x02 \x01(\tR\x0ecredentialJson\"O\n" +
+	"\x1aFinishPasskeyLoginResponse\x121\n" +
+	"\x06tokens\x18\x01 \x01(\v2\x19.verdor.hub.v1.AuthTokensR\x06tokens\"5\n" +
+	"\x14DeletePasskeyRequest\x12\x1d\n" +
+	"\n" +
+	"passkey_id\x18\x01 \x01(\tR\tpasskeyId\"\x17\n" +
+	"\x15DeletePasskeyResponse\"h\n" +
+	"\x1eRegenerateRecoveryCodesRequest\x12)\n" +
+	"\x10current_password\x18\x01 \x01(\tR\x0fcurrentPassword\x12\x1b\n" +
+	"\ttotp_code\x18\x02 \x01(\tR\btotpCode\"H\n" +
+	"\x1fRegenerateRecoveryCodesResponse\x12%\n" +
+	"\x0erecovery_codes\x18\x01 \x03(\tR\rrecoveryCodes\"U\n" +
 	"\x17CreateRelayTokenRequest\x12\x14\n" +
 	"\x05label\x18\x01 \x01(\tR\x05label\x12$\n" +
 	"\x0eexpires_in_sec\x18\x02 \x01(\x03R\fexpiresInSec\"\xf7\x01\n" +
@@ -1586,14 +3060,38 @@ const file_verdor_hub_v1_hub_proto_rawDesc = "" +
 	"\x10RegistrationMode\x12!\n" +
 	"\x1dREGISTRATION_MODE_UNSPECIFIED\x10\x00\x12\x1a\n" +
 	"\x16REGISTRATION_MODE_OPEN\x10\x01\x12)\n" +
-	"%REGISTRATION_MODE_CLOSED_SINGLE_OWNER\x10\x022\xff\x03\n" +
+	"%REGISTRATION_MODE_CLOSED_SINGLE_OWNER\x10\x02*Y\n" +
+	"\tMfaPolicy\x12\x1a\n" +
+	"\x16MFA_POLICY_UNSPECIFIED\x10\x00\x12\x17\n" +
+	"\x13MFA_POLICY_OPTIONAL\x10\x01\x12\x17\n" +
+	"\x13MFA_POLICY_REQUIRED\x10\x02*r\n" +
+	"\tMfaMethod\x12\x1a\n" +
+	"\x16MFA_METHOD_UNSPECIFIED\x10\x00\x12\x13\n" +
+	"\x0fMFA_METHOD_TOTP\x10\x01\x12\x16\n" +
+	"\x12MFA_METHOD_PASSKEY\x10\x02\x12\x1c\n" +
+	"\x18MFA_METHOD_RECOVERY_CODE\x10\x032\xff\x03\n" +
 	"\vAuthService\x12`\n" +
 	"\x0fGetServerPolicy\x12%.verdor.hub.v1.GetServerPolicyRequest\x1a&.verdor.hub.v1.GetServerPolicyResponse\x12K\n" +
 	"\bRegister\x12\x1e.verdor.hub.v1.RegisterRequest\x1a\x1f.verdor.hub.v1.RegisterResponse\x12B\n" +
 	"\x05Login\x12\x1b.verdor.hub.v1.LoginRequest\x1a\x1c.verdor.hub.v1.LoginResponse\x12W\n" +
 	"\fRefreshToken\x12\".verdor.hub.v1.RefreshTokenRequest\x1a#.verdor.hub.v1.RefreshTokenResponse\x12E\n" +
 	"\x06Logout\x12\x1c.verdor.hub.v1.LogoutRequest\x1a\x1d.verdor.hub.v1.LogoutResponse\x12]\n" +
-	"\x0eChangePassword\x12$.verdor.hub.v1.ChangePasswordRequest\x1a%.verdor.hub.v1.ChangePasswordResponse2\xbf\x02\n" +
+	"\x0eChangePassword\x12$.verdor.hub.v1.ChangePasswordRequest\x1a%.verdor.hub.v1.ChangePasswordResponse2\xd1\t\n" +
+	"\n" +
+	"MfaService\x12W\n" +
+	"\fGetMfaStatus\x12\".verdor.hub.v1.GetMfaStatusRequest\x1a#.verdor.hub.v1.GetMfaStatusResponse\x12`\n" +
+	"\x0fBeginTotpEnroll\x12%.verdor.hub.v1.BeginTotpEnrollRequest\x1a&.verdor.hub.v1.BeginTotpEnrollResponse\x12f\n" +
+	"\x11ConfirmTotpEnroll\x12'.verdor.hub.v1.ConfirmTotpEnrollRequest\x1a(.verdor.hub.v1.ConfirmTotpEnrollResponse\x12T\n" +
+	"\vDisableTotp\x12!.verdor.hub.v1.DisableTotpRequest\x1a\".verdor.hub.v1.DisableTotpResponse\x12Q\n" +
+	"\n" +
+	"VerifyTotp\x12 .verdor.hub.v1.VerifyTotpRequest\x1a!.verdor.hub.v1.VerifyTotpResponse\x12i\n" +
+	"\x12VerifyRecoveryCode\x12(.verdor.hub.v1.VerifyRecoveryCodeRequest\x1a).verdor.hub.v1.VerifyRecoveryCodeResponse\x12o\n" +
+	"\x14BeginPasskeyRegister\x12*.verdor.hub.v1.BeginPasskeyRegisterRequest\x1a+.verdor.hub.v1.BeginPasskeyRegisterResponse\x12r\n" +
+	"\x15FinishPasskeyRegister\x12+.verdor.hub.v1.FinishPasskeyRegisterRequest\x1a,.verdor.hub.v1.FinishPasskeyRegisterResponse\x12f\n" +
+	"\x11BeginPasskeyLogin\x12'.verdor.hub.v1.BeginPasskeyLoginRequest\x1a(.verdor.hub.v1.BeginPasskeyLoginResponse\x12i\n" +
+	"\x12FinishPasskeyLogin\x12(.verdor.hub.v1.FinishPasskeyLoginRequest\x1a).verdor.hub.v1.FinishPasskeyLoginResponse\x12Z\n" +
+	"\rDeletePasskey\x12#.verdor.hub.v1.DeletePasskeyRequest\x1a$.verdor.hub.v1.DeletePasskeyResponse\x12x\n" +
+	"\x17RegenerateRecoveryCodes\x12-.verdor.hub.v1.RegenerateRecoveryCodesRequest\x1a..verdor.hub.v1.RegenerateRecoveryCodesResponse2\xbf\x02\n" +
 	"\x11RelayTokenService\x12c\n" +
 	"\x10CreateRelayToken\x12&.verdor.hub.v1.CreateRelayTokenRequest\x1a'.verdor.hub.v1.CreateRelayTokenResponse\x12`\n" +
 	"\x0fListRelayTokens\x12%.verdor.hub.v1.ListRelayTokensRequest\x1a&.verdor.hub.v1.ListRelayTokensResponse\x12c\n" +
@@ -1616,77 +3114,139 @@ func file_verdor_hub_v1_hub_proto_rawDescGZIP() []byte {
 	return file_verdor_hub_v1_hub_proto_rawDescData
 }
 
-var file_verdor_hub_v1_hub_proto_enumTypes = make([]protoimpl.EnumInfo, 1)
-var file_verdor_hub_v1_hub_proto_msgTypes = make([]protoimpl.MessageInfo, 28)
+var file_verdor_hub_v1_hub_proto_enumTypes = make([]protoimpl.EnumInfo, 3)
+var file_verdor_hub_v1_hub_proto_msgTypes = make([]protoimpl.MessageInfo, 53)
 var file_verdor_hub_v1_hub_proto_goTypes = []any{
-	(RegistrationMode)(0),            // 0: verdor.hub.v1.RegistrationMode
-	(*GetServerPolicyRequest)(nil),   // 1: verdor.hub.v1.GetServerPolicyRequest
-	(*GetServerPolicyResponse)(nil),  // 2: verdor.hub.v1.GetServerPolicyResponse
-	(*RegisterRequest)(nil),          // 3: verdor.hub.v1.RegisterRequest
-	(*LoginRequest)(nil),             // 4: verdor.hub.v1.LoginRequest
-	(*RefreshTokenRequest)(nil),      // 5: verdor.hub.v1.RefreshTokenRequest
-	(*LogoutRequest)(nil),            // 6: verdor.hub.v1.LogoutRequest
-	(*LogoutResponse)(nil),           // 7: verdor.hub.v1.LogoutResponse
-	(*ChangePasswordRequest)(nil),    // 8: verdor.hub.v1.ChangePasswordRequest
-	(*ChangePasswordResponse)(nil),   // 9: verdor.hub.v1.ChangePasswordResponse
-	(*UserProfile)(nil),              // 10: verdor.hub.v1.UserProfile
-	(*AuthTokens)(nil),               // 11: verdor.hub.v1.AuthTokens
-	(*RegisterResponse)(nil),         // 12: verdor.hub.v1.RegisterResponse
-	(*LoginResponse)(nil),            // 13: verdor.hub.v1.LoginResponse
-	(*RefreshTokenResponse)(nil),     // 14: verdor.hub.v1.RefreshTokenResponse
-	(*CreateRelayTokenRequest)(nil),  // 15: verdor.hub.v1.CreateRelayTokenRequest
-	(*RelayTokenInfo)(nil),           // 16: verdor.hub.v1.RelayTokenInfo
-	(*CreateRelayTokenResponse)(nil), // 17: verdor.hub.v1.CreateRelayTokenResponse
-	(*ListRelayTokensRequest)(nil),   // 18: verdor.hub.v1.ListRelayTokensRequest
-	(*ListRelayTokensResponse)(nil),  // 19: verdor.hub.v1.ListRelayTokensResponse
-	(*RevokeRelayTokenRequest)(nil),  // 20: verdor.hub.v1.RevokeRelayTokenRequest
-	(*RevokeRelayTokenResponse)(nil), // 21: verdor.hub.v1.RevokeRelayTokenResponse
-	(*ListMyNodesRequest)(nil),       // 22: verdor.hub.v1.ListMyNodesRequest
-	(*NodeInfo)(nil),                 // 23: verdor.hub.v1.NodeInfo
-	(*ListMyNodesResponse)(nil),      // 24: verdor.hub.v1.ListMyNodesResponse
-	(*RemoveMyNodeRequest)(nil),      // 25: verdor.hub.v1.RemoveMyNodeRequest
-	(*RemoveMyNodeResponse)(nil),     // 26: verdor.hub.v1.RemoveMyNodeResponse
-	(*OpenRelaySessionRequest)(nil),  // 27: verdor.hub.v1.OpenRelaySessionRequest
-	(*OpenRelaySessionResponse)(nil), // 28: verdor.hub.v1.OpenRelaySessionResponse
+	(RegistrationMode)(0),                   // 0: verdor.hub.v1.RegistrationMode
+	(MfaPolicy)(0),                          // 1: verdor.hub.v1.MfaPolicy
+	(MfaMethod)(0),                          // 2: verdor.hub.v1.MfaMethod
+	(*GetServerPolicyRequest)(nil),          // 3: verdor.hub.v1.GetServerPolicyRequest
+	(*GetServerPolicyResponse)(nil),         // 4: verdor.hub.v1.GetServerPolicyResponse
+	(*RegisterRequest)(nil),                 // 5: verdor.hub.v1.RegisterRequest
+	(*LoginRequest)(nil),                    // 6: verdor.hub.v1.LoginRequest
+	(*RefreshTokenRequest)(nil),             // 7: verdor.hub.v1.RefreshTokenRequest
+	(*LogoutRequest)(nil),                   // 8: verdor.hub.v1.LogoutRequest
+	(*LogoutResponse)(nil),                  // 9: verdor.hub.v1.LogoutResponse
+	(*ChangePasswordRequest)(nil),           // 10: verdor.hub.v1.ChangePasswordRequest
+	(*ChangePasswordResponse)(nil),          // 11: verdor.hub.v1.ChangePasswordResponse
+	(*UserProfile)(nil),                     // 12: verdor.hub.v1.UserProfile
+	(*AuthTokens)(nil),                      // 13: verdor.hub.v1.AuthTokens
+	(*RegisterResponse)(nil),                // 14: verdor.hub.v1.RegisterResponse
+	(*LoginResponse)(nil),                   // 15: verdor.hub.v1.LoginResponse
+	(*RefreshTokenResponse)(nil),            // 16: verdor.hub.v1.RefreshTokenResponse
+	(*PasskeyInfo)(nil),                     // 17: verdor.hub.v1.PasskeyInfo
+	(*GetMfaStatusRequest)(nil),             // 18: verdor.hub.v1.GetMfaStatusRequest
+	(*GetMfaStatusResponse)(nil),            // 19: verdor.hub.v1.GetMfaStatusResponse
+	(*BeginTotpEnrollRequest)(nil),          // 20: verdor.hub.v1.BeginTotpEnrollRequest
+	(*BeginTotpEnrollResponse)(nil),         // 21: verdor.hub.v1.BeginTotpEnrollResponse
+	(*ConfirmTotpEnrollRequest)(nil),        // 22: verdor.hub.v1.ConfirmTotpEnrollRequest
+	(*ConfirmTotpEnrollResponse)(nil),       // 23: verdor.hub.v1.ConfirmTotpEnrollResponse
+	(*DisableTotpRequest)(nil),              // 24: verdor.hub.v1.DisableTotpRequest
+	(*DisableTotpResponse)(nil),             // 25: verdor.hub.v1.DisableTotpResponse
+	(*VerifyTotpRequest)(nil),               // 26: verdor.hub.v1.VerifyTotpRequest
+	(*VerifyTotpResponse)(nil),              // 27: verdor.hub.v1.VerifyTotpResponse
+	(*VerifyRecoveryCodeRequest)(nil),       // 28: verdor.hub.v1.VerifyRecoveryCodeRequest
+	(*VerifyRecoveryCodeResponse)(nil),      // 29: verdor.hub.v1.VerifyRecoveryCodeResponse
+	(*BeginPasskeyRegisterRequest)(nil),     // 30: verdor.hub.v1.BeginPasskeyRegisterRequest
+	(*BeginPasskeyRegisterResponse)(nil),    // 31: verdor.hub.v1.BeginPasskeyRegisterResponse
+	(*FinishPasskeyRegisterRequest)(nil),    // 32: verdor.hub.v1.FinishPasskeyRegisterRequest
+	(*FinishPasskeyRegisterResponse)(nil),   // 33: verdor.hub.v1.FinishPasskeyRegisterResponse
+	(*BeginPasskeyLoginRequest)(nil),        // 34: verdor.hub.v1.BeginPasskeyLoginRequest
+	(*BeginPasskeyLoginResponse)(nil),       // 35: verdor.hub.v1.BeginPasskeyLoginResponse
+	(*FinishPasskeyLoginRequest)(nil),       // 36: verdor.hub.v1.FinishPasskeyLoginRequest
+	(*FinishPasskeyLoginResponse)(nil),      // 37: verdor.hub.v1.FinishPasskeyLoginResponse
+	(*DeletePasskeyRequest)(nil),            // 38: verdor.hub.v1.DeletePasskeyRequest
+	(*DeletePasskeyResponse)(nil),           // 39: verdor.hub.v1.DeletePasskeyResponse
+	(*RegenerateRecoveryCodesRequest)(nil),  // 40: verdor.hub.v1.RegenerateRecoveryCodesRequest
+	(*RegenerateRecoveryCodesResponse)(nil), // 41: verdor.hub.v1.RegenerateRecoveryCodesResponse
+	(*CreateRelayTokenRequest)(nil),         // 42: verdor.hub.v1.CreateRelayTokenRequest
+	(*RelayTokenInfo)(nil),                  // 43: verdor.hub.v1.RelayTokenInfo
+	(*CreateRelayTokenResponse)(nil),        // 44: verdor.hub.v1.CreateRelayTokenResponse
+	(*ListRelayTokensRequest)(nil),          // 45: verdor.hub.v1.ListRelayTokensRequest
+	(*ListRelayTokensResponse)(nil),         // 46: verdor.hub.v1.ListRelayTokensResponse
+	(*RevokeRelayTokenRequest)(nil),         // 47: verdor.hub.v1.RevokeRelayTokenRequest
+	(*RevokeRelayTokenResponse)(nil),        // 48: verdor.hub.v1.RevokeRelayTokenResponse
+	(*ListMyNodesRequest)(nil),              // 49: verdor.hub.v1.ListMyNodesRequest
+	(*NodeInfo)(nil),                        // 50: verdor.hub.v1.NodeInfo
+	(*ListMyNodesResponse)(nil),             // 51: verdor.hub.v1.ListMyNodesResponse
+	(*RemoveMyNodeRequest)(nil),             // 52: verdor.hub.v1.RemoveMyNodeRequest
+	(*RemoveMyNodeResponse)(nil),            // 53: verdor.hub.v1.RemoveMyNodeResponse
+	(*OpenRelaySessionRequest)(nil),         // 54: verdor.hub.v1.OpenRelaySessionRequest
+	(*OpenRelaySessionResponse)(nil),        // 55: verdor.hub.v1.OpenRelaySessionResponse
 }
 var file_verdor_hub_v1_hub_proto_depIdxs = []int32{
 	0,  // 0: verdor.hub.v1.GetServerPolicyResponse.registration_mode:type_name -> verdor.hub.v1.RegistrationMode
-	10, // 1: verdor.hub.v1.AuthTokens.user:type_name -> verdor.hub.v1.UserProfile
-	11, // 2: verdor.hub.v1.RegisterResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
-	11, // 3: verdor.hub.v1.LoginResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
-	11, // 4: verdor.hub.v1.RefreshTokenResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
-	16, // 5: verdor.hub.v1.CreateRelayTokenResponse.token:type_name -> verdor.hub.v1.RelayTokenInfo
-	16, // 6: verdor.hub.v1.ListRelayTokensResponse.tokens:type_name -> verdor.hub.v1.RelayTokenInfo
-	23, // 7: verdor.hub.v1.ListMyNodesResponse.nodes:type_name -> verdor.hub.v1.NodeInfo
-	1,  // 8: verdor.hub.v1.AuthService.GetServerPolicy:input_type -> verdor.hub.v1.GetServerPolicyRequest
-	3,  // 9: verdor.hub.v1.AuthService.Register:input_type -> verdor.hub.v1.RegisterRequest
-	4,  // 10: verdor.hub.v1.AuthService.Login:input_type -> verdor.hub.v1.LoginRequest
-	5,  // 11: verdor.hub.v1.AuthService.RefreshToken:input_type -> verdor.hub.v1.RefreshTokenRequest
-	6,  // 12: verdor.hub.v1.AuthService.Logout:input_type -> verdor.hub.v1.LogoutRequest
-	8,  // 13: verdor.hub.v1.AuthService.ChangePassword:input_type -> verdor.hub.v1.ChangePasswordRequest
-	15, // 14: verdor.hub.v1.RelayTokenService.CreateRelayToken:input_type -> verdor.hub.v1.CreateRelayTokenRequest
-	18, // 15: verdor.hub.v1.RelayTokenService.ListRelayTokens:input_type -> verdor.hub.v1.ListRelayTokensRequest
-	20, // 16: verdor.hub.v1.RelayTokenService.RevokeRelayToken:input_type -> verdor.hub.v1.RevokeRelayTokenRequest
-	22, // 17: verdor.hub.v1.NodeDirectoryService.ListMyNodes:input_type -> verdor.hub.v1.ListMyNodesRequest
-	25, // 18: verdor.hub.v1.NodeDirectoryService.RemoveMyNode:input_type -> verdor.hub.v1.RemoveMyNodeRequest
-	27, // 19: verdor.hub.v1.NodeDirectoryService.OpenRelaySession:input_type -> verdor.hub.v1.OpenRelaySessionRequest
-	2,  // 20: verdor.hub.v1.AuthService.GetServerPolicy:output_type -> verdor.hub.v1.GetServerPolicyResponse
-	12, // 21: verdor.hub.v1.AuthService.Register:output_type -> verdor.hub.v1.RegisterResponse
-	13, // 22: verdor.hub.v1.AuthService.Login:output_type -> verdor.hub.v1.LoginResponse
-	14, // 23: verdor.hub.v1.AuthService.RefreshToken:output_type -> verdor.hub.v1.RefreshTokenResponse
-	7,  // 24: verdor.hub.v1.AuthService.Logout:output_type -> verdor.hub.v1.LogoutResponse
-	9,  // 25: verdor.hub.v1.AuthService.ChangePassword:output_type -> verdor.hub.v1.ChangePasswordResponse
-	17, // 26: verdor.hub.v1.RelayTokenService.CreateRelayToken:output_type -> verdor.hub.v1.CreateRelayTokenResponse
-	19, // 27: verdor.hub.v1.RelayTokenService.ListRelayTokens:output_type -> verdor.hub.v1.ListRelayTokensResponse
-	21, // 28: verdor.hub.v1.RelayTokenService.RevokeRelayToken:output_type -> verdor.hub.v1.RevokeRelayTokenResponse
-	24, // 29: verdor.hub.v1.NodeDirectoryService.ListMyNodes:output_type -> verdor.hub.v1.ListMyNodesResponse
-	26, // 30: verdor.hub.v1.NodeDirectoryService.RemoveMyNode:output_type -> verdor.hub.v1.RemoveMyNodeResponse
-	28, // 31: verdor.hub.v1.NodeDirectoryService.OpenRelaySession:output_type -> verdor.hub.v1.OpenRelaySessionResponse
-	20, // [20:32] is the sub-list for method output_type
-	8,  // [8:20] is the sub-list for method input_type
-	8,  // [8:8] is the sub-list for extension type_name
-	8,  // [8:8] is the sub-list for extension extendee
-	0,  // [0:8] is the sub-list for field type_name
+	1,  // 1: verdor.hub.v1.GetServerPolicyResponse.mfa_policy:type_name -> verdor.hub.v1.MfaPolicy
+	12, // 2: verdor.hub.v1.AuthTokens.user:type_name -> verdor.hub.v1.UserProfile
+	13, // 3: verdor.hub.v1.RegisterResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	13, // 4: verdor.hub.v1.LoginResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	2,  // 5: verdor.hub.v1.LoginResponse.available_methods:type_name -> verdor.hub.v1.MfaMethod
+	13, // 6: verdor.hub.v1.RefreshTokenResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	1,  // 7: verdor.hub.v1.GetMfaStatusResponse.mfa_policy:type_name -> verdor.hub.v1.MfaPolicy
+	17, // 8: verdor.hub.v1.GetMfaStatusResponse.passkeys:type_name -> verdor.hub.v1.PasskeyInfo
+	2,  // 9: verdor.hub.v1.GetMfaStatusResponse.available_methods:type_name -> verdor.hub.v1.MfaMethod
+	13, // 10: verdor.hub.v1.ConfirmTotpEnrollResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	13, // 11: verdor.hub.v1.VerifyTotpResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	13, // 12: verdor.hub.v1.VerifyRecoveryCodeResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	17, // 13: verdor.hub.v1.FinishPasskeyRegisterResponse.passkey:type_name -> verdor.hub.v1.PasskeyInfo
+	13, // 14: verdor.hub.v1.FinishPasskeyRegisterResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	13, // 15: verdor.hub.v1.FinishPasskeyLoginResponse.tokens:type_name -> verdor.hub.v1.AuthTokens
+	43, // 16: verdor.hub.v1.CreateRelayTokenResponse.token:type_name -> verdor.hub.v1.RelayTokenInfo
+	43, // 17: verdor.hub.v1.ListRelayTokensResponse.tokens:type_name -> verdor.hub.v1.RelayTokenInfo
+	50, // 18: verdor.hub.v1.ListMyNodesResponse.nodes:type_name -> verdor.hub.v1.NodeInfo
+	3,  // 19: verdor.hub.v1.AuthService.GetServerPolicy:input_type -> verdor.hub.v1.GetServerPolicyRequest
+	5,  // 20: verdor.hub.v1.AuthService.Register:input_type -> verdor.hub.v1.RegisterRequest
+	6,  // 21: verdor.hub.v1.AuthService.Login:input_type -> verdor.hub.v1.LoginRequest
+	7,  // 22: verdor.hub.v1.AuthService.RefreshToken:input_type -> verdor.hub.v1.RefreshTokenRequest
+	8,  // 23: verdor.hub.v1.AuthService.Logout:input_type -> verdor.hub.v1.LogoutRequest
+	10, // 24: verdor.hub.v1.AuthService.ChangePassword:input_type -> verdor.hub.v1.ChangePasswordRequest
+	18, // 25: verdor.hub.v1.MfaService.GetMfaStatus:input_type -> verdor.hub.v1.GetMfaStatusRequest
+	20, // 26: verdor.hub.v1.MfaService.BeginTotpEnroll:input_type -> verdor.hub.v1.BeginTotpEnrollRequest
+	22, // 27: verdor.hub.v1.MfaService.ConfirmTotpEnroll:input_type -> verdor.hub.v1.ConfirmTotpEnrollRequest
+	24, // 28: verdor.hub.v1.MfaService.DisableTotp:input_type -> verdor.hub.v1.DisableTotpRequest
+	26, // 29: verdor.hub.v1.MfaService.VerifyTotp:input_type -> verdor.hub.v1.VerifyTotpRequest
+	28, // 30: verdor.hub.v1.MfaService.VerifyRecoveryCode:input_type -> verdor.hub.v1.VerifyRecoveryCodeRequest
+	30, // 31: verdor.hub.v1.MfaService.BeginPasskeyRegister:input_type -> verdor.hub.v1.BeginPasskeyRegisterRequest
+	32, // 32: verdor.hub.v1.MfaService.FinishPasskeyRegister:input_type -> verdor.hub.v1.FinishPasskeyRegisterRequest
+	34, // 33: verdor.hub.v1.MfaService.BeginPasskeyLogin:input_type -> verdor.hub.v1.BeginPasskeyLoginRequest
+	36, // 34: verdor.hub.v1.MfaService.FinishPasskeyLogin:input_type -> verdor.hub.v1.FinishPasskeyLoginRequest
+	38, // 35: verdor.hub.v1.MfaService.DeletePasskey:input_type -> verdor.hub.v1.DeletePasskeyRequest
+	40, // 36: verdor.hub.v1.MfaService.RegenerateRecoveryCodes:input_type -> verdor.hub.v1.RegenerateRecoveryCodesRequest
+	42, // 37: verdor.hub.v1.RelayTokenService.CreateRelayToken:input_type -> verdor.hub.v1.CreateRelayTokenRequest
+	45, // 38: verdor.hub.v1.RelayTokenService.ListRelayTokens:input_type -> verdor.hub.v1.ListRelayTokensRequest
+	47, // 39: verdor.hub.v1.RelayTokenService.RevokeRelayToken:input_type -> verdor.hub.v1.RevokeRelayTokenRequest
+	49, // 40: verdor.hub.v1.NodeDirectoryService.ListMyNodes:input_type -> verdor.hub.v1.ListMyNodesRequest
+	52, // 41: verdor.hub.v1.NodeDirectoryService.RemoveMyNode:input_type -> verdor.hub.v1.RemoveMyNodeRequest
+	54, // 42: verdor.hub.v1.NodeDirectoryService.OpenRelaySession:input_type -> verdor.hub.v1.OpenRelaySessionRequest
+	4,  // 43: verdor.hub.v1.AuthService.GetServerPolicy:output_type -> verdor.hub.v1.GetServerPolicyResponse
+	14, // 44: verdor.hub.v1.AuthService.Register:output_type -> verdor.hub.v1.RegisterResponse
+	15, // 45: verdor.hub.v1.AuthService.Login:output_type -> verdor.hub.v1.LoginResponse
+	16, // 46: verdor.hub.v1.AuthService.RefreshToken:output_type -> verdor.hub.v1.RefreshTokenResponse
+	9,  // 47: verdor.hub.v1.AuthService.Logout:output_type -> verdor.hub.v1.LogoutResponse
+	11, // 48: verdor.hub.v1.AuthService.ChangePassword:output_type -> verdor.hub.v1.ChangePasswordResponse
+	19, // 49: verdor.hub.v1.MfaService.GetMfaStatus:output_type -> verdor.hub.v1.GetMfaStatusResponse
+	21, // 50: verdor.hub.v1.MfaService.BeginTotpEnroll:output_type -> verdor.hub.v1.BeginTotpEnrollResponse
+	23, // 51: verdor.hub.v1.MfaService.ConfirmTotpEnroll:output_type -> verdor.hub.v1.ConfirmTotpEnrollResponse
+	25, // 52: verdor.hub.v1.MfaService.DisableTotp:output_type -> verdor.hub.v1.DisableTotpResponse
+	27, // 53: verdor.hub.v1.MfaService.VerifyTotp:output_type -> verdor.hub.v1.VerifyTotpResponse
+	29, // 54: verdor.hub.v1.MfaService.VerifyRecoveryCode:output_type -> verdor.hub.v1.VerifyRecoveryCodeResponse
+	31, // 55: verdor.hub.v1.MfaService.BeginPasskeyRegister:output_type -> verdor.hub.v1.BeginPasskeyRegisterResponse
+	33, // 56: verdor.hub.v1.MfaService.FinishPasskeyRegister:output_type -> verdor.hub.v1.FinishPasskeyRegisterResponse
+	35, // 57: verdor.hub.v1.MfaService.BeginPasskeyLogin:output_type -> verdor.hub.v1.BeginPasskeyLoginResponse
+	37, // 58: verdor.hub.v1.MfaService.FinishPasskeyLogin:output_type -> verdor.hub.v1.FinishPasskeyLoginResponse
+	39, // 59: verdor.hub.v1.MfaService.DeletePasskey:output_type -> verdor.hub.v1.DeletePasskeyResponse
+	41, // 60: verdor.hub.v1.MfaService.RegenerateRecoveryCodes:output_type -> verdor.hub.v1.RegenerateRecoveryCodesResponse
+	44, // 61: verdor.hub.v1.RelayTokenService.CreateRelayToken:output_type -> verdor.hub.v1.CreateRelayTokenResponse
+	46, // 62: verdor.hub.v1.RelayTokenService.ListRelayTokens:output_type -> verdor.hub.v1.ListRelayTokensResponse
+	48, // 63: verdor.hub.v1.RelayTokenService.RevokeRelayToken:output_type -> verdor.hub.v1.RevokeRelayTokenResponse
+	51, // 64: verdor.hub.v1.NodeDirectoryService.ListMyNodes:output_type -> verdor.hub.v1.ListMyNodesResponse
+	53, // 65: verdor.hub.v1.NodeDirectoryService.RemoveMyNode:output_type -> verdor.hub.v1.RemoveMyNodeResponse
+	55, // 66: verdor.hub.v1.NodeDirectoryService.OpenRelaySession:output_type -> verdor.hub.v1.OpenRelaySessionResponse
+	43, // [43:67] is the sub-list for method output_type
+	19, // [19:43] is the sub-list for method input_type
+	19, // [19:19] is the sub-list for extension type_name
+	19, // [19:19] is the sub-list for extension extendee
+	0,  // [0:19] is the sub-list for field type_name
 }
 
 func init() { file_verdor_hub_v1_hub_proto_init() }
@@ -1699,10 +3259,10 @@ func file_verdor_hub_v1_hub_proto_init() {
 		File: protoimpl.DescBuilder{
 			GoPackagePath: reflect.TypeOf(x{}).PkgPath(),
 			RawDescriptor: unsafe.Slice(unsafe.StringData(file_verdor_hub_v1_hub_proto_rawDesc), len(file_verdor_hub_v1_hub_proto_rawDesc)),
-			NumEnums:      1,
-			NumMessages:   28,
+			NumEnums:      3,
+			NumMessages:   53,
 			NumExtensions: 0,
-			NumServices:   3,
+			NumServices:   4,
 		},
 		GoTypes:           file_verdor_hub_v1_hub_proto_goTypes,
 		DependencyIndexes: file_verdor_hub_v1_hub_proto_depIdxs,

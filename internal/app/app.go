@@ -79,6 +79,14 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 	if err != nil {
 		return nil, fmt.Errorf("init jwt signer: %w", err)
 	}
+	totpCipher, err := auth.NewTOTPCipher(jwtSecret)
+	if err != nil {
+		return nil, fmt.Errorf("init totp cipher: %w", err)
+	}
+	passkeyProvider, err := auth.NewPasskeyProvider(cfg.WebAuthn)
+	if err != nil {
+		return nil, fmt.Errorf("init passkey provider: %w", err)
+	}
 
 	store, err := storage.Open(cfg.Storage)
 	if err != nil {
@@ -88,9 +96,14 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 	authSvc := auth.NewService(auth.ServiceConfig{
 		Users:            store,
 		RefreshTokens:    store,
+		MFA:              store,
 		Signer:           signer,
+		TOTPCipher:       totpCipher,
+		Passkey:          passkeyProvider,
 		RegistrationMode: cfg.Auth.RegistrationMode,
+		MfaRequired:      cfg.Auth.MfaRequired,
 		RefreshTokenTTL:  cfg.RefreshTokenTTL(),
+		TOTPIssuer:       cfg.WebAuthn.RPName,
 		HubVersion:       cfg.Server.Version,
 	})
 
@@ -144,6 +157,7 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 		Config:     cfg,
 		Signer:     signer,
 		Auth:       authSvc,
+		MFA:        authSvc,
 		Tokens:     tokenSvc,
 		Directory:  dirSvc,
 		ControlHub: controlHub,
@@ -154,7 +168,14 @@ func New(cfg *config.Config, opts Options) (*Runtime, error) {
 			rt.listenAddr = addr.String()
 			rt.mu.Unlock()
 			rt.readyOnce.Do(func() { close(rt.readyCh) })
-			opts.Logger.Info("verdor-hub listening", "addr", addr.String(), "driver", store.Driver(), "registration_mode", cfg.Auth.RegistrationMode)
+			opts.Logger.Info(
+				"verdor-hub listening",
+				"addr", addr.String(),
+				"driver", store.Driver(),
+				"registration_mode", cfg.Auth.RegistrationMode,
+				"mfa_required", cfg.Auth.MfaRequired,
+				"passkey_enabled", passkeyProvider.Enabled(),
+			)
 		},
 	})
 
@@ -180,6 +201,9 @@ func (r *Runtime) ListenAddr() string {
 
 // AuthService 返回内部账号认证服务实例。
 func (r *Runtime) AuthService() contracts.AuthService { return r.authSvc }
+
+// MfaService 返回内部二次验证（MFA）业务服务实例。
+func (r *Runtime) MfaService() contracts.MfaService { return r.authSvc }
 
 // RelayTokenService 返回内部 Relay 中心令牌服务实例。
 func (r *Runtime) RelayTokenService() contracts.RelayTokenService { return r.tokenSvc }

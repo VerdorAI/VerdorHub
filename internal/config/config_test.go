@@ -252,3 +252,60 @@ func TestLoadOrCreateJWTSecretPermissionsAndPersistence(t *testing.T) {
 		t.Fatalf("expected ErrConfigInvalid for short inline jwt_secret, got %v", err)
 	}
 }
+
+// ==============================
+// MFA、WebAuthn 与 CORS 配置默认值与校验测试
+// ==============================
+
+func TestMFAWebAuthnAndCORSConfig(t *testing.T) {
+	// 1. 默认安全基线：mfa_required 默认 true，WebAuthn 默认停用，CORS 默认空。
+	defCfg, err := Load(LoadOptions{DataDir: filepath.Join(t.TempDir(), "hub-mfa-def")})
+	if err != nil {
+		t.Fatalf("Load defaults failed: %v", err)
+	}
+	if !defCfg.Auth.MfaRequired {
+		t.Fatalf("expected default auth.mfa_required to be true")
+	}
+	if defCfg.WebAuthn.Enabled() || defCfg.WebAuthn.RPName != DefaultWebAuthnRPName {
+		t.Fatalf("unexpected default webauthn config: %+v", defCfg.WebAuthn)
+	}
+	if len(defCfg.Security.CORSAllowedOrigins) != 0 {
+		t.Fatalf("expected empty default cors_allowed_origins, got %+v", defCfg.Security.CORSAllowedOrigins)
+	}
+
+	// 2. 环境变量覆盖 MFA 强制开关、WebAuthn RP 参数与 CORS 白名单。
+	t.Setenv("VERDOR_HUB_MFA_REQUIRED", "false")
+	t.Setenv("VERDOR_HUB_WEBAUTHN_RP_ID", "example.com")
+	t.Setenv("VERDOR_HUB_WEBAUTHN_RP_NAME", "Verdor Cloud")
+	t.Setenv("VERDOR_HUB_WEBAUTHN_RP_ORIGINS", "https://app.example.com/, https://hub.example.com")
+	t.Setenv("VERDOR_HUB_CORS_ALLOWED_ORIGINS", "https://app.example.com/, https://admin.example.com")
+
+	envCfg, err := Load(LoadOptions{DataDir: filepath.Join(t.TempDir(), "hub-mfa-env")})
+	if err != nil {
+		t.Fatalf("Load with MFA/WebAuthn/CORS env failed: %v", err)
+	}
+	if envCfg.Auth.MfaRequired {
+		t.Fatalf("expected VERDOR_HUB_MFA_REQUIRED=false to disable mandatory MFA")
+	}
+	if !envCfg.WebAuthn.Enabled() || envCfg.WebAuthn.RPID != "example.com" || envCfg.WebAuthn.RPName != "Verdor Cloud" {
+		t.Fatalf("unexpected webauthn env config: %+v", envCfg.WebAuthn)
+	}
+	if len(envCfg.WebAuthn.RPOrigins) != 2 || envCfg.WebAuthn.RPOrigins[0] != "https://app.example.com" {
+		t.Fatalf("unexpected normalized rp_origins: %+v", envCfg.WebAuthn.RPOrigins)
+	}
+	if len(envCfg.Security.CORSAllowedOrigins) != 2 || envCfg.Security.CORSAllowedOrigins[0] != "https://app.example.com" {
+		t.Fatalf("unexpected normalized cors_allowed_origins: %+v", envCfg.Security.CORSAllowedOrigins)
+	}
+
+	// 3. 通配符 CORS Origin 与非法布尔环境变量必须报错。
+	badCORS := DefaultConfig(t.TempDir())
+	badCORS.Security.CORSAllowedOrigins = []string{"*"}
+	if err := badCORS.NormalizeAndValidate(); !errors.Is(err, contracts.ErrConfigInvalid) {
+		t.Fatalf("expected ErrConfigInvalid for wildcard CORS origin, got %v", err)
+	}
+
+	t.Setenv("VERDOR_HUB_MFA_REQUIRED", "not-a-bool")
+	if _, err := Load(LoadOptions{DataDir: t.TempDir()}); !errors.Is(err, contracts.ErrConfigInvalid) {
+		t.Fatalf("expected ErrConfigInvalid for invalid VERDOR_HUB_MFA_REQUIRED, got %v", err)
+	}
+}

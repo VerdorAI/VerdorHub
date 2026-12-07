@@ -1,17 +1,29 @@
 package contracts
 
-import "context"
+import (
+	"context"
+	"time"
+)
 
 // ==============================
 // 导出跨层业务与中继协同接口
 // ==============================
 
-// TokenSigner 抽象短期 JWT Access Token 的签发与校验能力。
+// TokenSigner 抽象短期 JWT Access Token 与受限 MFA 票据的签发、校验与作废能力。
 type TokenSigner interface {
-	// SignAccessToken 为指定账号签发短期 JWT Access Token，返回签名串与过期 Unix 毫秒时间戳。
+	// SignAccessToken 为指定账号签发正式（scope=full）短期 JWT Access Token。
 	SignAccessToken(user User) (token string, expiresAtMs int64, err error)
-	// VerifyAccessToken 校验 JWT 签名与时效并解析出 [AuthClaims]。
+	// SignScopedToken 为指定账号按给定作用域与有效期签发 JWT（如 mfa_verify / mfa_enroll）。
+	SignScopedToken(user User, scope TokenScope, ttl time.Duration) (token string, expiresAtMs int64, err error)
+	// VerifyAccessToken 校验 JWT 签名、时效与作废状态并解析出含作用域的 [AuthClaims]。
 	VerifyAccessToken(token string) (*AuthClaims, error)
+	// RecordMfaFailure 记录受限 MFA 票据的一次验证失败；达到阈值时自动作废该票据并返回 true。
+	RecordMfaFailure(tokenID string, expiresAtMs int64) (invalidated bool)
+	// TryConsumeMfaToken 原子裁决并一次性消费受限 MFA 票据（jti）：
+	// 仅当该票据尚未作废、尚未消费、未超过失败上限且未过期时标记已消费并返回 true，否则返回 false。
+	TryConsumeMfaToken(tokenID string, expiresAtMs int64) (consumed bool)
+	// InvalidateToken 主动将指定 jti 标记为已作废（用于一次性消费或安全吊销）。
+	InvalidateToken(tokenID string, expiresAtMs int64)
 }
 
 // RelayTokenVerifier 供控制面 WebSocket 握手校验 Daemon 提交的 vhub_* 令牌。
@@ -45,20 +57,51 @@ type RelaySessionOpener interface {
 
 // AuthService 定义账号策略、注册、登录、刷新与改密业务接口。
 type AuthService interface {
-	// GetServerPolicy 返回当前实例注册策略、是否已初始化主账号与版本号。
+	// GetServerPolicy 返回当前实例注册策略、主账号初始化状态、MFA 策略、Passkey 开关与版本号。
 	GetServerPolicy(ctx context.Context) (ServerPolicy, error)
 	// InitOwner 在首次部署时创建唯一主账号（仅限 CLI 或启动引导调用）。
 	InitOwner(ctx context.Context, username, password string) (User, error)
-	// Register 按当前注册策略注册新账号并返回双令牌。
-	Register(ctx context.Context, username, password string) (AuthTokenPair, error)
-	// Login 核验用户名与密码并签发双令牌。
-	Login(ctx context.Context, username, password string) (AuthTokenPair, error)
+	// Register 按当前注册策略注册新账号；在非强制 MFA 模式下返回双令牌，
+	// 在强制 MFA 模式下仅创建账号并返回 nil（要求随后走 Login 进入 mfa_setup_required 绑定流）。
+	Register(ctx context.Context, username, password string) (*AuthTokenPair, error)
+	// Login 核验用户名与密码，按 MFA 策略与绑定状态返回正式双令牌或受限 MFA 临时票据。
+	Login(ctx context.Context, username, password string) (LoginResult, error)
 	// RefreshToken 轮换有效 Refresh Token；若检测到重放则整族吊销并返回 [ErrRefreshTokenReused]。
 	RefreshToken(ctx context.Context, refreshToken string) (AuthTokenPair, error)
 	// Logout 吊销单条 Refresh Token。
 	Logout(ctx context.Context, refreshToken string) error
 	// ChangePassword 校验旧密码后更新新密码，并吊销该账号全部历史 Refresh Token。
 	ChangePassword(ctx context.Context, userID, currentPassword, newPassword string) error
+}
+
+// MfaService 定义二次验证（TOTP、WebAuthn Passkey 与一次性恢复码）绑定、验证与管理业务接口。
+type MfaService interface {
+	// GetMfaStatus 查询当前账号的 MFA 绑定状态、已注册 Passkey 列表、剩余恢复码数与可用方式。
+	GetMfaStatus(ctx context.Context, userID string) (MfaStatus, error)
+	// BeginTotpEnroll 为账号生成新的加密 TOTP 种子并返回一次性 Base32 密钥与 otpauth URI。
+	BeginTotpEnroll(ctx context.Context, userID string) (TotpEnrollment, error)
+	// ConfirmTotpEnroll 校验 6 位 TOTP 动态码完成绑定；首次启用时签发 10 组恢复码，
+	// 若由 mfa_enroll 令牌触发则同步签发正式会话令牌并作废原受限票据。
+	ConfirmTotpEnroll(ctx context.Context, claims AuthClaims, code string) (ConfirmTotpResult, error)
+	// DisableTotp 在核验二次确认凭证后关闭 TOTP；强制策略下若无其它活跃因子则返回 [ErrLastMfaFactor]。
+	DisableTotp(ctx context.Context, userID, currentPassword, totpCode string) error
+	// VerifyTotp 校验 6 位动态码（含防重放推进），通过后签发正式会话令牌并作废原 mfa_verify 票据。
+	VerifyTotp(ctx context.Context, claims AuthClaims, code string) (AuthTokenPair, error)
+	// VerifyRecoveryCode 原子消费一次性恢复码，通过后签发正式会话令牌并作废原 mfa_verify 票据。
+	VerifyRecoveryCode(ctx context.Context, claims AuthClaims, code string) (AuthTokenPair, error)
+	// BeginPasskeyRegister 启动 WebAuthn Passkey 注册并返回一次性挑战 ID 与标准 CreationOptions JSON。
+	BeginPasskeyRegister(ctx context.Context, userID, label string) (PasskeyChallenge, error)
+	// FinishPasskeyRegister 核验 WebAuthn 注册响应并持久化公钥凭据；
+	// 首次启用时签发恢复码，若由 mfa_enroll 令牌触发则同步签发正式会话令牌。
+	FinishPasskeyRegister(ctx context.Context, claims AuthClaims, challengeID, label, credentialJSON string) (FinishPasskeyRegisterResult, error)
+	// BeginPasskeyLogin 启动 WebAuthn Passkey 登录验证并返回一次性挑战 ID 与标准 RequestOptions JSON。
+	BeginPasskeyLogin(ctx context.Context, claims AuthClaims) (PasskeyChallenge, error)
+	// FinishPasskeyLogin 核验 WebAuthn 断言与 SignCount 后更新计数，签发正式会话令牌并作废原 mfa_verify 票据。
+	FinishPasskeyLogin(ctx context.Context, claims AuthClaims, challengeID, credentialJSON string) (AuthTokenPair, error)
+	// DeletePasskey 移除账号名下指定 Passkey；强制策略下若为最后一个活跃因子则返回 [ErrLastMfaFactor]。
+	DeletePasskey(ctx context.Context, userID, passkeyID string) error
+	// RegenerateRecoveryCodes 在核验二次确认凭证后覆盖签发 10 组新的一次性恢复码。
+	RegenerateRecoveryCodes(ctx context.Context, userID, currentPassword, totpCode string) ([]string, error)
 }
 
 // RelayTokenService 定义 Relay 中心令牌管理业务接口。

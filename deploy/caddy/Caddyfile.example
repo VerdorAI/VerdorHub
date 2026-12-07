@@ -1,8 +1,15 @@
-# Caddy 2 反向代理参考配置（推荐：自动签发 TLS 证书，原生支持 h2c gRPC 与 WebSocket 透传）
+# Caddy 2 反向代理参考配置（纯 VerdorHub 后端，推荐：自动签发 TLS，原生支持 h2c 与 WSS 透传）
+# 适用场景：
+#   1. 仅接入 VerdorCLI / Electron 桌面端；
+#   2. 「独立域名跨域托管」模式中的 Hub 后端域名（如 hub.example.com），前端静态站托管在 app.example.com / Cloudflare Pages。
+#      跨域托管时请务必在 Hub 环境变量或 config.json 配置：
+#        VERDOR_HUB_CORS_ALLOWED_ORIGINS=https://app.example.com
+#        VERDOR_HUB_WEBAUTHN_RP_ID=example.com
+#        VERDOR_HUB_WEBAUTHN_RP_ORIGINS=https://app.example.com,https://hub.example.com
 # 将 hub.example.com 替换为你的实际域名。
 
 hub.example.com {
-    # 1. 中继 WebSocket 通道（控制流与 1:1 盲转发数据流），必须透传 HTTP/1.1 Upgrade
+    # 1. 零知识中继 WebSocket 通道（控制流与 1:1 盲转发数据流），必须透传 HTTP/1.1 Upgrade
     handle /bridge/v1/relay/* {
         reverse_proxy 127.0.0.1:8787 {
             flush_interval -1
@@ -14,7 +21,7 @@ hub.example.com {
         }
     }
 
-    # 2. verdor.hub.v1 RPC（同时承载 HTTP/2 gRPC、Connect 与 gRPC-Web）与 /healthz
+    # 2. verdor.hub.v1 RPC（同时承载 HTTP/2 gRPC、Connect-Web 与 CORS 预检）及 /healthz
     handle {
         reverse_proxy h2c://127.0.0.1:8787 {
             flush_interval -1

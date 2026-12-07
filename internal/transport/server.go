@@ -30,6 +30,7 @@ type ServerConfig struct {
 	Config        *config.Config
 	Signer        contracts.TokenSigner
 	Auth          contracts.AuthService
+	MFA           contracts.MfaService
 	Tokens        contracts.RelayTokenService
 	Directory     contracts.NodeDirectoryService
 	ControlHub    *relay.DaemonControlHub
@@ -57,7 +58,10 @@ func NewServer(cfg ServerConfig) *Server {
 	}
 	cfg.Logger = logger
 
-	var trustedProxies []string
+	var (
+		trustedProxies     []string
+		corsAllowedOrigins []string
+	)
 	loginPerMin := config.DefaultLoginRatePerMinute
 	loginBurst := config.DefaultLoginBurst
 	relayPerSec := config.DefaultRelayRatePerSecond
@@ -66,6 +70,7 @@ func NewServer(cfg ServerConfig) *Server {
 
 	if cfg.Config != nil {
 		trustedProxies = cfg.Config.Security.TrustedProxies
+		corsAllowedOrigins = cfg.Config.Security.CORSAllowedOrigins
 		loginPerMin = cfg.Config.Security.LoginRatePerMinute
 		loginBurst = cfg.Config.Security.LoginBurst
 		relayPerSec = cfg.Config.Security.RelayRatePerSecond
@@ -75,11 +80,13 @@ func NewServer(cfg ServerConfig) *Server {
 
 	ipExtractor := NewClientIPExtractor(trustedProxies)
 	loginLimiter := NewKeyedLimiter(rate.Limit(float64(loginPerMin)/60.0), loginBurst)
+	mfaLimiter := NewKeyedLimiter(rate.Limit(float64(loginPerMin)/60.0), loginBurst)
 	relayLimiter := NewKeyedLimiter(rate.Limit(float64(relayPerSec)), relayBurst)
 
 	interceptor := NewAuthAndRateLimitInterceptor(InterceptorConfig{
 		Signer:       cfg.Signer,
 		LoginLimiter: loginLimiter,
+		MfaLimiter:   mfaLimiter,
 		RelayLimiter: relayLimiter,
 	})
 	connectOpts := []connect.HandlerOption{
@@ -106,6 +113,10 @@ func NewServer(cfg ServerConfig) *Server {
 		path, h := hubv1connect.NewAuthServiceHandler(&AuthRPCHandler{svc: cfg.Auth}, connectOpts...)
 		rpcMux.Handle(path, h)
 	}
+	if cfg.MFA != nil {
+		path, h := hubv1connect.NewMfaServiceHandler(&MfaRPCHandler{svc: cfg.MFA}, connectOpts...)
+		rpcMux.Handle(path, h)
+	}
 	if cfg.Tokens != nil {
 		path, h := hubv1connect.NewRelayTokenServiceHandler(&RelayTokenRPCHandler{svc: cfg.Tokens}, connectOpts...)
 		rpcMux.Handle(path, h)
@@ -119,6 +130,7 @@ func NewServer(cfg ServerConfig) *Server {
 		ctx := WithClientIP(r.Context(), ipExtractor.Extract(r))
 		rpcMux.ServeHTTP(w, r.WithContext(ctx))
 	})
+	rpcHandler = NewCORSMiddleware(corsAllowedOrigins, rpcHandler)
 	if !useTLS && !cfg.DisableH2C {
 		rpcHandler = h2c.NewHandler(rpcHandler, &http2.Server{})
 	}

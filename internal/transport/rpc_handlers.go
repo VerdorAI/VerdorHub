@@ -18,6 +18,11 @@ type AuthRPCHandler struct {
 	svc contracts.AuthService
 }
 
+// MfaRPCHandler 将 [contracts.MfaService] 适配为 verdor.hub.v1.MfaService Connect 处理器。
+type MfaRPCHandler struct {
+	svc contracts.MfaService
+}
+
 // RelayTokenRPCHandler 将 [contracts.RelayTokenService] 适配为 verdor.hub.v1.RelayTokenService Connect 处理器。
 type RelayTokenRPCHandler struct {
 	svc contracts.RelayTokenService
@@ -30,11 +35,12 @@ type NodeDirectoryRPCHandler struct {
 
 var (
 	_ hubv1connect.AuthServiceHandler          = (*AuthRPCHandler)(nil)
+	_ hubv1connect.MfaServiceHandler           = (*MfaRPCHandler)(nil)
 	_ hubv1connect.RelayTokenServiceHandler    = (*RelayTokenRPCHandler)(nil)
 	_ hubv1connect.NodeDirectoryServiceHandler = (*NodeDirectoryRPCHandler)(nil)
 )
 
-// GetServerPolicy 返回当前实例的注册策略与主账号初始化状态。
+// GetServerPolicy 返回当前实例的注册策略、主账号初始化状态、MFA 策略与 Passkey 可用性。
 func (h *AuthRPCHandler) GetServerPolicy(
 	ctx context.Context,
 	_ *connect.Request[hubv1.GetServerPolicyRequest],
@@ -47,10 +53,13 @@ func (h *AuthRPCHandler) GetServerPolicy(
 		RegistrationMode: toProtoRegistrationMode(policy.RegistrationMode),
 		OwnerInitialized: policy.OwnerInitialized,
 		HubVersion:       policy.HubVersion,
+		MfaPolicy:        toProtoMfaPolicy(policy.MfaPolicy),
+		PasskeyEnabled:   policy.PasskeyEnabled,
+		WebauthnRpId:     policy.WebAuthnRPID,
 	}), nil
 }
 
-// Register 在开放注册模式下创建新账号并返回双令牌。
+// Register 在开放注册模式下创建新账号；非强制 MFA 时返回双令牌，强制 MFA 时返回空 Tokens 引导走 Login 绑定流。
 func (h *AuthRPCHandler) Register(
 	ctx context.Context,
 	req *connect.Request[hubv1.RegisterRequest],
@@ -59,23 +68,33 @@ func (h *AuthRPCHandler) Register(
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	return connect.NewResponse(&hubv1.RegisterResponse{
-		Tokens: toProtoAuthTokens(pair),
-	}), nil
+	resp := &hubv1.RegisterResponse{}
+	if pair != nil {
+		resp.Tokens = toProtoAuthTokens(*pair)
+	}
+	return connect.NewResponse(resp), nil
 }
 
-// Login 核验账号口令并返回双令牌。
+// Login 核验账号口令，按 MFA 策略返回正式双令牌或受限 MFA 临时票据。
 func (h *AuthRPCHandler) Login(
 	ctx context.Context,
 	req *connect.Request[hubv1.LoginRequest],
 ) (*connect.Response[hubv1.LoginResponse], error) {
-	pair, err := h.svc.Login(ctx, req.Msg.GetUsername(), req.Msg.GetPassword())
+	result, err := h.svc.Login(ctx, req.Msg.GetUsername(), req.Msg.GetPassword())
 	if err != nil {
 		return nil, mapDomainError(err)
 	}
-	return connect.NewResponse(&hubv1.LoginResponse{
-		Tokens: toProtoAuthTokens(pair),
-	}), nil
+	resp := &hubv1.LoginResponse{
+		MfaRequired:      result.MfaRequired,
+		MfaSetupRequired: result.MfaSetupRequired,
+		MfaToken:         result.MfaToken,
+		MfaExpiresMs:     result.MfaExpiresMs,
+		AvailableMethods: toProtoMfaMethods(result.AvailableMethods),
+	}
+	if result.Tokens != nil {
+		resp.Tokens = toProtoAuthTokens(*result.Tokens)
+	}
+	return connect.NewResponse(resp), nil
 }
 
 // RefreshToken 轮换有效 Refresh Token 并签发新令牌对。
@@ -116,6 +135,245 @@ func (h *AuthRPCHandler) ChangePassword(
 		return nil, mapDomainError(err)
 	}
 	return connect.NewResponse(&hubv1.ChangePasswordResponse{}), nil
+}
+
+// GetMfaStatus 返回当前账号的 MFA 状态、已绑 Passkey 列表与剩余恢复码数量。
+func (h *MfaRPCHandler) GetMfaStatus(
+	ctx context.Context,
+	_ *connect.Request[hubv1.GetMfaStatusRequest],
+) (*connect.Response[hubv1.GetMfaStatusResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	status, err := h.svc.GetMfaStatus(ctx, claims.UserID)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	passkeys := make([]*hubv1.PasskeyInfo, 0, len(status.Passkeys))
+	for _, pk := range status.Passkeys {
+		passkeys = append(passkeys, toProtoPasskeyInfo(pk))
+	}
+	return connect.NewResponse(&hubv1.GetMfaStatusResponse{
+		MfaPolicy:              toProtoMfaPolicy(status.MfaPolicy),
+		TotpEnabled:            status.TotpEnabled,
+		PasskeyEnabled:         status.PasskeyEnabled,
+		Passkeys:               passkeys,
+		RecoveryCodesRemaining: status.RecoveryCodesRemaining,
+		AvailableMethods:       toProtoMfaMethods(status.AvailableMethods),
+	}), nil
+}
+
+// BeginTotpEnroll 启动 TOTP 绑定并返回一次性 Base32 密钥与 otpauth URI。
+func (h *MfaRPCHandler) BeginTotpEnroll(
+	ctx context.Context,
+	_ *connect.Request[hubv1.BeginTotpEnrollRequest],
+) (*connect.Response[hubv1.BeginTotpEnrollResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	enrollment, err := h.svc.BeginTotpEnroll(ctx, claims.UserID)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.BeginTotpEnrollResponse{
+		SecretBase32: enrollment.SecretBase32,
+		OtpauthUri:   enrollment.OtpauthURI,
+		Issuer:       enrollment.Issuer,
+		AccountName:  enrollment.AccountName,
+	}), nil
+}
+
+// ConfirmTotpEnroll 校验 6 位动态码确认 TOTP 绑定；首次启用返回 10 组恢复码，由 mfa_enroll 触发时同时签发正式令牌。
+func (h *MfaRPCHandler) ConfirmTotpEnroll(
+	ctx context.Context,
+	req *connect.Request[hubv1.ConfirmTotpEnrollRequest],
+) (*connect.Response[hubv1.ConfirmTotpEnrollResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	result, err := h.svc.ConfirmTotpEnroll(ctx, *claims, req.Msg.GetCode())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	resp := &hubv1.ConfirmTotpEnrollResponse{
+		RecoveryCodes: result.RecoveryCodes,
+	}
+	if result.Tokens != nil {
+		resp.Tokens = toProtoAuthTokens(*result.Tokens)
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// DisableTotp 关闭当前账号的 TOTP 二次验证。
+func (h *MfaRPCHandler) DisableTotp(
+	ctx context.Context,
+	req *connect.Request[hubv1.DisableTotpRequest],
+) (*connect.Response[hubv1.DisableTotpResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	if err := h.svc.DisableTotp(ctx, claims.UserID, req.Msg.GetCurrentPassword(), req.Msg.GetTotpCode()); err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.DisableTotpResponse{}), nil
+}
+
+// VerifyTotp 核验登录二步验证的 6 位动态码并签发正式会话令牌。
+func (h *MfaRPCHandler) VerifyTotp(
+	ctx context.Context,
+	req *connect.Request[hubv1.VerifyTotpRequest],
+) (*connect.Response[hubv1.VerifyTotpResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	pair, err := h.svc.VerifyTotp(ctx, *claims, req.Msg.GetCode())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.VerifyTotpResponse{
+		Tokens: toProtoAuthTokens(pair),
+	}), nil
+}
+
+// VerifyRecoveryCode 消费一次性恢复码并签发正式会话令牌。
+func (h *MfaRPCHandler) VerifyRecoveryCode(
+	ctx context.Context,
+	req *connect.Request[hubv1.VerifyRecoveryCodeRequest],
+) (*connect.Response[hubv1.VerifyRecoveryCodeResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	pair, err := h.svc.VerifyRecoveryCode(ctx, *claims, req.Msg.GetCode())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.VerifyRecoveryCodeResponse{
+		Tokens: toProtoAuthTokens(pair),
+	}), nil
+}
+
+// BeginPasskeyRegister 启动 WebAuthn Passkey 注册并返回标准 CreationOptions JSON。
+func (h *MfaRPCHandler) BeginPasskeyRegister(
+	ctx context.Context,
+	req *connect.Request[hubv1.BeginPasskeyRegisterRequest],
+) (*connect.Response[hubv1.BeginPasskeyRegisterResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	challenge, err := h.svc.BeginPasskeyRegister(ctx, claims.UserID, req.Msg.GetLabel())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.BeginPasskeyRegisterResponse{
+		ChallengeId: challenge.ChallengeID,
+		OptionsJson: challenge.OptionsJSON,
+	}), nil
+}
+
+// FinishPasskeyRegister 完成 WebAuthn Passkey 注册并持久化公钥凭据。
+func (h *MfaRPCHandler) FinishPasskeyRegister(
+	ctx context.Context,
+	req *connect.Request[hubv1.FinishPasskeyRegisterRequest],
+) (*connect.Response[hubv1.FinishPasskeyRegisterResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	result, err := h.svc.FinishPasskeyRegister(
+		ctx,
+		*claims,
+		req.Msg.GetChallengeId(),
+		req.Msg.GetLabel(),
+		req.Msg.GetCredentialJson(),
+	)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	resp := &hubv1.FinishPasskeyRegisterResponse{
+		Passkey:       toProtoPasskeyInfo(result.Passkey),
+		RecoveryCodes: result.RecoveryCodes,
+	}
+	if result.Tokens != nil {
+		resp.Tokens = toProtoAuthTokens(*result.Tokens)
+	}
+	return connect.NewResponse(resp), nil
+}
+
+// BeginPasskeyLogin 启动 WebAuthn Passkey 登录验证并返回标准 RequestOptions JSON。
+func (h *MfaRPCHandler) BeginPasskeyLogin(
+	ctx context.Context,
+	_ *connect.Request[hubv1.BeginPasskeyLoginRequest],
+) (*connect.Response[hubv1.BeginPasskeyLoginResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	challenge, err := h.svc.BeginPasskeyLogin(ctx, *claims)
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.BeginPasskeyLoginResponse{
+		ChallengeId: challenge.ChallengeID,
+		OptionsJson: challenge.OptionsJSON,
+	}), nil
+}
+
+// FinishPasskeyLogin 完成 WebAuthn Passkey 登录验证并签发正式会话令牌。
+func (h *MfaRPCHandler) FinishPasskeyLogin(
+	ctx context.Context,
+	req *connect.Request[hubv1.FinishPasskeyLoginRequest],
+) (*connect.Response[hubv1.FinishPasskeyLoginResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	pair, err := h.svc.FinishPasskeyLogin(ctx, *claims, req.Msg.GetChallengeId(), req.Msg.GetCredentialJson())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.FinishPasskeyLoginResponse{
+		Tokens: toProtoAuthTokens(pair),
+	}), nil
+}
+
+// DeletePasskey 移除账号名下指定 Passkey。
+func (h *MfaRPCHandler) DeletePasskey(
+	ctx context.Context,
+	req *connect.Request[hubv1.DeletePasskeyRequest],
+) (*connect.Response[hubv1.DeletePasskeyResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	if err := h.svc.DeletePasskey(ctx, claims.UserID, req.Msg.GetPasskeyId()); err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.DeletePasskeyResponse{}), nil
+}
+
+// RegenerateRecoveryCodes 核验二次确认凭证后重新签发 10 组一次性恢复码。
+func (h *MfaRPCHandler) RegenerateRecoveryCodes(
+	ctx context.Context,
+	req *connect.Request[hubv1.RegenerateRecoveryCodesRequest],
+) (*connect.Response[hubv1.RegenerateRecoveryCodesResponse], error) {
+	claims, ok := ClaimsFromContext(ctx)
+	if !ok {
+		return nil, mapDomainError(contracts.ErrUnauthorized)
+	}
+	codes, err := h.svc.RegenerateRecoveryCodes(ctx, claims.UserID, req.Msg.GetCurrentPassword(), req.Msg.GetTotpCode())
+	if err != nil {
+		return nil, mapDomainError(err)
+	}
+	return connect.NewResponse(&hubv1.RegenerateRecoveryCodesResponse{
+		RecoveryCodes: codes,
+	}), nil
 }
 
 // CreateRelayToken 为当前登录账号签发新的 vhub_* Relay 中心令牌，明文仅此一次返回。
@@ -251,6 +509,44 @@ func toProtoRegistrationMode(mode contracts.RegistrationMode) hubv1.Registration
 		return hubv1.RegistrationMode_REGISTRATION_MODE_CLOSED_SINGLE_OWNER
 	default:
 		return hubv1.RegistrationMode_REGISTRATION_MODE_UNSPECIFIED
+	}
+}
+
+func toProtoMfaPolicy(policy contracts.MfaPolicy) hubv1.MfaPolicy {
+	switch policy {
+	case contracts.MfaPolicyOptional:
+		return hubv1.MfaPolicy_MFA_POLICY_OPTIONAL
+	case contracts.MfaPolicyRequired:
+		return hubv1.MfaPolicy_MFA_POLICY_REQUIRED
+	default:
+		return hubv1.MfaPolicy_MFA_POLICY_UNSPECIFIED
+	}
+}
+
+func toProtoMfaMethods(methods []contracts.MfaMethod) []hubv1.MfaMethod {
+	if len(methods) == 0 {
+		return nil
+	}
+	out := make([]hubv1.MfaMethod, 0, len(methods))
+	for _, m := range methods {
+		switch m {
+		case contracts.MfaMethodTotp:
+			out = append(out, hubv1.MfaMethod_MFA_METHOD_TOTP)
+		case contracts.MfaMethodPasskey:
+			out = append(out, hubv1.MfaMethod_MFA_METHOD_PASSKEY)
+		case contracts.MfaMethodRecoveryCode:
+			out = append(out, hubv1.MfaMethod_MFA_METHOD_RECOVERY_CODE)
+		}
+	}
+	return out
+}
+
+func toProtoPasskeyInfo(pk contracts.PasskeySummary) *hubv1.PasskeyInfo {
+	return &hubv1.PasskeyInfo{
+		PasskeyId:    pk.ID,
+		Label:        pk.Label,
+		CreatedAtMs:  pk.CreatedAtMs,
+		LastUsedAtMs: pk.LastUsedAtMs,
 	}
 }
 

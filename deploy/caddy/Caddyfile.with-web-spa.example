@@ -1,0 +1,68 @@
+# Caddy 2 同域反代合并托管配置（VerdorHub 后端 + 纯静态 Web SPA 同域挂载）
+# 适用场景：单域名同时提供纯静态 Web SPA（VerdorDesktop/dist/renderer/）与 VerdorHub 服务。
+#
+# 部署前准备：
+#   1. 将 VerdorDesktop 产出的 dist/renderer/ 全部文件拷贝至 /var/www/verdor-web；
+#   2. 同域部署无需开启跨域白名单：保持 VERDOR_HUB_CORS_ALLOWED_ORIGINS 为空；
+#   3. 若启用浏览器生物识别 Passkey，请在 Hub 配置：
+#        VERDOR_HUB_WEBAUTHN_RP_ID=hub.example.com
+#        VERDOR_HUB_WEBAUTHN_RP_NAME=VerdorHub
+#        VERDOR_HUB_WEBAUTHN_RP_ORIGINS=https://hub.example.com
+#   4. 将 hub.example.com 与 /var/www/verdor-web 替换为你的实际值。
+
+hub.example.com {
+    encode zstd gzip
+
+    # 1. 零知识中继 WebSocket 通道（控制流与 1:1 盲转发数据流），锁定 HTTP/1.1 Upgrade 且禁超时掐断
+    handle /bridge/v1/relay/* {
+        reverse_proxy 127.0.0.1:8787 {
+            flush_interval -1
+            transport http {
+                versions 1.1
+                read_timeout 0
+                write_timeout 0
+            }
+        }
+    }
+
+    # 2. verdor.hub.v1 RPC（HTTP/2 h2c gRPC + Connect-Web JSON）与健康探针
+    @hub_backend {
+        path /verdor.hub.v1.* /healthz
+    }
+    handle @hub_backend {
+        reverse_proxy h2c://127.0.0.1:8787 {
+            flush_interval -1
+        }
+    }
+
+    # 3. 纯静态 Web SPA 托管（VerdorDesktop/dist/renderer/）与客户端路由回落
+    handle {
+        root * /var/www/verdor-web
+
+        header X-Content-Type-Options "nosniff"
+        header Referrer-Policy "strict-origin-when-cross-origin"
+        header X-Frame-Options "SAMEORIGIN"
+
+        # 入口页与运行期 hub-config.json 禁止强缓存，确保发版或改地址即时生效
+        @no_cache {
+            path / /index.html /hub-config.json
+        }
+        header @no_cache Cache-Control "no-store"
+
+        # Vite 构建产物（含内容哈希）可长期不可变缓存
+        @immutable_assets {
+            path /assets/*
+        }
+        header @immutable_assets Cache-Control "public, max-age=31536000, immutable"
+
+        # SPA Fallback：静态文件命中则直接返回，缺失 /assets/* 返回 404，其余前端路由回落到 /index.html
+        @missing_asset {
+            path /assets/*
+            not file
+        }
+        respond @missing_asset 404
+
+        try_files {path} /index.html
+        file_server
+    }
+}

@@ -3,8 +3,8 @@ name: "VerdorHub Release"
 on:
   push:
     tags:
-      - "hub-v[0-9]*.[0-9]*.[0-9]*"
       - "v[0-9]*.[0-9]*.[0-9]*"
+      - "hub-v[0-9]*.[0-9]*.[0-9]*"
   workflow_dispatch:
     inputs:
       version:
@@ -15,8 +15,53 @@ on:
 permissions:
   contents: write
 
+concurrency:
+  group: release-verdor-hub-${{ github.ref_name }}-${{ inputs.version }}
+  cancel-in-progress: false
+
 jobs:
+  resolve-metadata:
+    runs-on: self-hosted
+    outputs:
+      version: ${{ steps.meta.outputs.version }}
+      tag: ${{ steps.meta.outputs.tag }}
+    steps:
+      - name: Resolve release metadata
+        id: meta
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_VERSION: ${{ github.event.inputs.version }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          set -euo pipefail
+          validate_safe_ref() {
+            local label="$1"
+            local val="$2"
+            if [[ -z "$val" ]] || [[ "$val" == *$'\n'* ]] || [[ "$val" == *$'\r'* ]] || [[ ! "$val" =~ ^[0-9A-Za-z._/-]+$ ]]; then
+              echo "::error::Invalid ${label}: must be a single line matching ^[0-9A-Za-z._/-]+$" >&2
+              exit 1
+            fi
+          }
+          if [ "${EVENT_NAME}" = "workflow_dispatch" ]; then
+            validate_safe_ref "inputs.version" "${INPUT_VERSION}"
+            RAW_VER="${INPUT_VERSION}"
+            VER="${RAW_VER#hub-v}"
+            VER="${VER#v}"
+            TAG="v${VER}"
+          else
+            validate_safe_ref "github.ref_name" "${REF_NAME}"
+            TAG="${REF_NAME}"
+            VER="${TAG#hub-v}"
+            VER="${VER#v}"
+          fi
+          validate_safe_ref "resolved version" "${VER}"
+          validate_safe_ref "resolved tag" "${TAG}"
+          printf 'version=%s\n' "${VER}" >> "$GITHUB_OUTPUT"
+          printf 'tag=%s\n' "${TAG}" >> "$GITHUB_OUTPUT"
+
   build-matrix:
+    needs: [resolve-metadata]
     runs-on: self-hosted
     strategy:
       fail-fast: false
@@ -28,9 +73,20 @@ jobs:
             goarch: arm64
           - goos: darwin
             goarch: arm64
+          - goos: darwin
+            goarch: amd64
+          - goos: windows
+            goarch: amd64
     steps:
       - name: Checkout VerdorHub
         uses: actions/checkout@v4
+
+      - name: Ensure no local replace remains in go.mod
+        run: |
+          if grep -qE '=>[[:space:]]+(\.\.?/|/)' go.mod; then
+            echo "::error::Remove local replace in go.mod before building release binaries."
+            exit 1
+          fi
 
       - name: Setup Go
         uses: actions/setup-go@v5
@@ -56,48 +112,143 @@ jobs:
             echo "GOROOT=/usr/local/go" >> "$GITHUB_ENV"
           fi
 
-      - name: Build verdor-hub (${{ matrix.goos }}/${{ matrix.goarch }})
+      - name: Build VerdorHub raw binary (${{ matrix.goos }}/${{ matrix.goarch }})
+        shell: bash
         env:
           CGO_ENABLED: "0"
           GOOS: ${{ matrix.goos }}
           GOARCH: ${{ matrix.goarch }}
+          VER: ${{ needs.resolve-metadata.outputs.version }}
         run: |
           set -euo pipefail
-          RAW_TAG="${{ inputs.version || github.ref_name }}"
-          VER="${RAW_TAG#hub-v}"
-          VER="${VER#v}"
-          rm -rf dist-release stage
-          mkdir -p dist-release stage
-          go build -trimpath -ldflags "-s -w" -o stage/verdor-hub ./cmd/verdor-hub
-          ARCHIVE="verdor-hub-${VER}-${GOOS}-${GOARCH}.tar.gz"
-          tar -C stage -czf "dist-release/${ARCHIVE}" verdor-hub
-          sha256sum "dist-release/${ARCHIVE}" | awk '{print $1 "  " "'"${ARCHIVE}"'"}' > "dist-release/${ARCHIVE}.sha256"
+          if [[ -z "${VER}" ]] || [[ "${VER}" == *$'\n'* ]] || [[ "${VER}" == *$'\r'* ]] || [[ ! "${VER}" =~ ^[0-9A-Za-z._/-]+$ ]]; then
+            echo "::error::Invalid VER output: must be a single line matching ^[0-9A-Za-z._/-]+$" >&2
+            exit 1
+          fi
+          rm -rf dist-release
+          mkdir -p dist-release
 
-      - name: Upload artifact
+          ASSET="verdor-hub-${VER}-${GOOS}-${GOARCH}"
+          if [ "${GOOS}" = "windows" ]; then
+            ASSET="${ASSET}.exe"
+          fi
+
+          LDFLAGS="-s -w -X main.version=${VER} -X main.commit=${GITHUB_SHA}"
+          go build -trimpath -ldflags "${LDFLAGS}" -o "dist-release/${ASSET}" ./cmd/verdor-hub
+
+          if [ "${GOOS}" != "windows" ]; then
+            chmod 0755 "dist-release/${ASSET}"
+          fi
+
+          sha256sum "dist-release/${ASSET}" | awk -v asset="${ASSET}" '{print $1 "  " asset}' > "dist-release/${ASSET}.sha256"
+
+      - name: Sign release binary with Ed25519
+        shell: bash
+        env:
+          PRIV_KEY: ${{ secrets.VERDOR_RELEASE_ED25519_PRIVATE_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PRIV_KEY}" ]; then
+            echo "::error::VERDOR_RELEASE_ED25519_PRIVATE_KEY is empty; refusing to publish unsigned release binaries." >&2
+            exit 1
+          fi
+          node - <<'JS'
+          const crypto = require('node:crypto');
+          const fs = require('node:fs');
+          const path = require('node:path');
+          if (!process.env.PRIV_KEY || !process.env.PRIV_KEY.trim()) {
+            console.error('::error::VERDOR_RELEASE_ED25519_PRIVATE_KEY is empty; refusing to publish unsigned release binaries.');
+            process.exit(1);
+          }
+          const privKey = crypto.createPrivateKey(process.env.PRIV_KEY);
+          let signedCount = 0;
+          for (const f of fs.readdirSync('dist-release')) {
+            if (f.endsWith('.sha256') || f.endsWith('.sig')) continue;
+            const fullPath = path.join('dist-release', f);
+            if (!fs.statSync(fullPath).isFile()) continue;
+            const payload = fs.readFileSync(fullPath);
+            const sig = crypto.sign(null, payload, privKey).toString('base64');
+            fs.writeFileSync(path.join('dist-release', `${f}.sig`), sig + '\n');
+            signedCount += 1;
+          }
+          if (signedCount === 0) {
+            console.error('::error::No release binary found in dist-release/ for Ed25519 signing.');
+            process.exit(1);
+          }
+          JS
+
+      - name: Upload artifact bundle for consolidation
         uses: actions/upload-artifact@v4
         with:
           name: hub-${{ matrix.goos }}-${{ matrix.goarch }}
           path: dist-release/*
 
   publish:
-    needs: build-matrix
+    needs: [resolve-metadata, build-matrix]
     runs-on: self-hosted
     steps:
-      - name: Download artifacts
+      - name: Checkout full history for Kataribe
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+
+      - name: Download all platform binaries
         uses: actions/download-artifact@v4
         with:
           path: collected
           merge-multiple: true
 
-      - name: Publish release on VerdorHub
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      - name: Generate checksums.txt and verify signed artifacts
+        shell: bash
         run: |
           set -euo pipefail
           cd collected
-          cat *.sha256 | sort -k2 > checksums.txt
-          TAG="${{ github.ref_name }}"
-          if [ "${{ github.event_name }}" = "workflow_dispatch" ]; then
-            TAG="hub-v${{ inputs.version }}"
+          shopt -s nullglob
+          sha_files=( *.sha256 )
+          if [ "${#sha_files[@]}" -eq 0 ]; then
+            echo "::error::No .sha256 files found in collected/." >&2
+            exit 1
           fi
-          gh release create "$TAG" * --title "VerdorHub ${TAG}" --generate-notes || gh release upload "$TAG" * --clobber
+          cat "${sha_files[@]}" | sort -k2 > checksums.txt
+          if [ ! -s checksums.txt ]; then
+            echo "::error::Generated checksums.txt is empty." >&2
+            exit 1
+          fi
+          bin_count=0
+          for f in *; do
+            [ -f "$f" ] || continue
+            case "$f" in
+              *.sha256|*.sig|checksums.txt)
+                continue
+                ;;
+            esac
+            bin_count=$((bin_count + 1))
+            if [ ! -s "${f}.sha256" ]; then
+              echo "::error::Missing or empty SHA-256 digest for ${f}: ${f}.sha256" >&2
+              exit 1
+            fi
+            if [ ! -s "${f}.sig" ]; then
+              echo "::error::Missing or empty Ed25519 signature for ${f}: ${f}.sig" >&2
+              exit 1
+            fi
+          done
+          if [ "${bin_count}" -eq 0 ]; then
+            echo "::error::No native release binaries found in collected/." >&2
+            exit 1
+          fi
+          echo "Verified ${bin_count} release binaries with .sha256, .sig, and checksums.txt."
+
+      - name: Publish Release with Kataribe
+        uses: bamboo-services/kataribe-action@v0.1.0-rc.1
+        with:
+          llm_api_key: ${{ secrets.BAMBOO_LLM_API_KEY }}
+          llm_base_url: ${{ vars.BAMBOO_LLM_BASE_URL }}
+          llm_model: ${{ vars.BAMBOO_LLM_MODEL }}
+          target_mode: release
+          language: zh-CN
+          tag_name: ${{ needs.resolve-metadata.outputs.tag }}
+          prerelease: auto
+          draft: 'false'
+          files: collected/*
+          github_token: ${{ secrets.GITHUB_TOKEN }}

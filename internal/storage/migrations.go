@@ -30,12 +30,24 @@ var migrations = []migrationStep{
 		version: 1,
 		build:   buildV1MigrationSQL,
 	},
+	{
+		version: 2,
+		build:   buildV2MigrationSQL,
+	},
 }
 
-// MigrationSQL 返回指定驱动（"sqlite" 或 "postgres"）的完整 v1 初始化 DDL 语句列表，
+// MigrationSQL 返回指定驱动（"sqlite" 或 "postgres"）的全部版本（v1..v2）DDL 语句列表，
 // 供迁移执行与跨驱动方言单测核验。
 func MigrationSQL(driver string) ([]string, error) {
-	return buildV1MigrationSQL(driver)
+	var all []string
+	for _, step := range migrations {
+		stmts, err := step.build(driver)
+		if err != nil {
+			return nil, err
+		}
+		all = append(all, stmts...)
+	}
+	return all, nil
 }
 
 // Migrate 按版本顺序幂等执行全部尚未应用的数据库结构迁移。
@@ -97,20 +109,25 @@ func (s *DBStore) Migrate(ctx context.Context) error {
 // 私有各版本 DDL 构造器
 // ==============================
 
-func buildV1MigrationSQL(driver string) ([]string, error) {
+func resolveBinaryColumnType(driver string) (string, error) {
 	normalized := strings.ToLower(strings.TrimSpace(driver))
 	if normalized == "" {
 		normalized = DriverSQLite
 	}
-
-	var binaryType string
 	switch normalized {
 	case DriverSQLite:
-		binaryType = "BLOB"
+		return "BLOB", nil
 	case DriverPostgres:
-		binaryType = "BYTEA"
+		return "BYTEA", nil
 	default:
-		return nil, fmt.Errorf("%w: unsupported migration driver %q", contracts.ErrConfigInvalid, driver)
+		return "", fmt.Errorf("%w: unsupported migration driver %q", contracts.ErrConfigInvalid, driver)
+	}
+}
+
+func buildV1MigrationSQL(driver string) ([]string, error) {
+	binaryType, err := resolveBinaryColumnType(driver)
+	if err != nil {
+		return nil, err
 	}
 
 	return []string{
@@ -163,5 +180,48 @@ func buildV1MigrationSQL(driver string) ([]string, error) {
 		)`, binaryType),
 		`CREATE INDEX IF NOT EXISTS ix_nodes_relay_token_id ON nodes (relay_token_id)`,
 		`CREATE INDEX IF NOT EXISTS ix_nodes_user_last_seen ON nodes (user_id, last_seen_at DESC)`,
+	}, nil
+}
+
+func buildV2MigrationSQL(driver string) ([]string, error) {
+	binaryType, err := resolveBinaryColumnType(driver)
+	if err != nil {
+		return nil, err
+	}
+
+	return []string{
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS user_totp_factors (
+			user_id TEXT PRIMARY KEY REFERENCES users(id) ON DELETE CASCADE,
+			secret_ciphertext %s NOT NULL,
+			secret_nonce %s NOT NULL,
+			enabled BOOLEAN NOT NULL DEFAULT FALSE,
+			last_used_step BIGINT NOT NULL DEFAULT 0,
+			created_at BIGINT NOT NULL,
+			verified_at BIGINT
+		)`, binaryType, binaryType),
+		fmt.Sprintf(`CREATE TABLE IF NOT EXISTS user_passkeys (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			label TEXT NOT NULL,
+			credential_id %s NOT NULL UNIQUE,
+			public_key %s NOT NULL,
+			aaguid %s,
+			sign_count BIGINT NOT NULL DEFAULT 0,
+			transports TEXT NOT NULL DEFAULT '',
+			backup_eligible BOOLEAN NOT NULL DEFAULT FALSE,
+			backup_state BOOLEAN NOT NULL DEFAULT FALSE,
+			created_at BIGINT NOT NULL,
+			last_used_at BIGINT
+		)`, binaryType, binaryType, binaryType),
+		`CREATE INDEX IF NOT EXISTS ix_user_passkeys_user_id ON user_passkeys (user_id)`,
+		`CREATE TABLE IF NOT EXISTS user_recovery_codes (
+			id TEXT PRIMARY KEY,
+			user_id TEXT NOT NULL REFERENCES users(id) ON DELETE CASCADE,
+			code_hash TEXT NOT NULL,
+			used_at BIGINT,
+			created_at BIGINT NOT NULL,
+			UNIQUE (user_id, code_hash)
+		)`,
+		`CREATE INDEX IF NOT EXISTS ix_user_recovery_codes_user_id ON user_recovery_codes (user_id)`,
 	}, nil
 }

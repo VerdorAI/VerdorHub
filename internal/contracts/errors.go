@@ -15,6 +15,8 @@ var (
 	ErrUnauthorized = errors.New("verdor hub: unauthorized")
 	// ErrPermissionDenied 表示当前策略或角色不允许执行目标操作。
 	ErrPermissionDenied = errors.New("verdor hub: permission denied")
+	// ErrForbidden 是 ErrPermissionDenied 的语义别名，表示因安全策略或作用域前提不满足被拒绝（映射到 PERMISSION_DENIED）。
+	ErrForbidden = ErrPermissionDenied
 	// ErrInvalidArgument 表示调用方传入的参数不满足字段格式或边界约束。
 	ErrInvalidArgument = errors.New("verdor hub: invalid argument")
 	// ErrNodeOffline 表示目标 Daemon 节点当前未持有活跃的控制连接。
@@ -33,4 +35,16 @@ var (
 	ErrConfigInvalid = errors.New("verdor hub: invalid configuration")
 	// ErrSymlinkForbidden 表示目标路径或其父目录为符号链接，被安全红线拒绝。
 	ErrSymlinkForbidden = errors.New("verdor hub: symlink path is forbidden")
+	// ErrFailedPrecondition 表示当前账号或实例状态不满足执行目标操作的前置条件。
+	ErrFailedPrecondition = errors.New("verdor hub: failed precondition")
+	// ErrLastMfaFactor 表示在强制 MFA 策略下禁止移除账号名下最后一个活跃二次验证因子。
+	ErrLastMfaFactor = errors.New("verdor hub: cannot remove the last active MFA factor while MFA is required")
+	// ErrPasskeyUnavailable 表示服务端未配置 WebAuthn RP 参数，当前不可使用 Passkey。
+	ErrPasskeyUnavailable = errors.New("verdor hub: passkey authentication is not configured on this server")
+	// ErrMfaCodeInvalid 表示提交的动态验证码、恢复码或 WebAuthn 响应无效或已被重放使用。
+	ErrMfaCodeInvalid = errors.New("verdor hub: invalid or already used verification code")
+	// ErrMfaTokenInvalidated 表示受限 MFA 票据因验证失败次数过多或已被消费而作废。
+	ErrMfaTokenInvalidated = errors.New("verdor hub: mfa token invalidated")
+	// ErrMfaChallengeExpired 表示 WebAuthn 挑战已过期、不存在或已被一次性消费。
+	ErrMfaChallengeExpired = errors.New("verdor hub: mfa challenge expired or invalid")
 )
