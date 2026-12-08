@@ -21,7 +21,8 @@ internal/webui/dist/*
 .env
 .env.local
 
-# 系统与编辑器文件
+# 系统、编辑器与本地设计工作区
+.stitch/
 .DS_Store
 .idea/
 .vscode/
