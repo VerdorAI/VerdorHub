@@ -180,8 +180,9 @@ func (h *DaemonControlHub) ServeControlConn(ctx context.Context, conn *websocket
 		return nil
 	}
 
-	// 2. 持久化节点目录记录与 32 字节 Curve25519 静态公钥。
+	// 2. 持久化节点目录记录与 32 字节 Curve25519 静态公钥；若节点切换了新令牌，原子作废其旧独占令牌。
 	nowMs := time.Now().UnixMilli()
+	var supersededTokenID string
 	if h.nodeRepo != nil {
 		record := contracts.NodeRecord{
 			UserID:             token.UserID,
@@ -194,11 +195,13 @@ func (h *DaemonControlHub) ServeControlConn(ctx context.Context, conn *websocket
 			CreatedAtMs:        nowMs,
 			UpdatedAtMs:        nowMs,
 		}
-		if err := h.nodeRepo.UpsertNode(ctx, record); err != nil {
+		var upsertErr error
+		supersededTokenID, upsertErr = h.nodeRepo.UpsertNodeAndRotateToken(ctx, record)
+		if upsertErr != nil {
 			removePending()
 			_ = conn.Close(websocket.StatusInternalError, "failed to persist node")
 			_ = conn.CloseNow()
-			return err
+			return upsertErr
 		}
 	}
 
@@ -268,6 +271,10 @@ func (h *DaemonControlHub) ServeControlConn(ctx context.Context, conn *websocket
 	// 若原位存在旧控制连接，非阻塞投递替换吊销指令（由旧连接自身写协程发送并关闭）。
 	if prev != nil {
 		prev.requestRevoke(contracts.RevokeReasonReplacedByNewConnection)
+	}
+	// 若本次上线触发令牌无缝轮换，彻底断连并清理旧令牌上的残留或待注册控制连接。
+	if supersededTokenID != "" && supersededTokenID != token.ID {
+		h.DisconnectByTokenID(supersededTokenID, contracts.RevokeReasonTokenRevoked)
 	}
 
 	// 4. 启动单写协程与心跳保活协程，退出时严格执行 conn_gen 围栏清理与协程回收。

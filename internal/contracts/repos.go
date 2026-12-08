@@ -57,12 +57,19 @@ type RelayTokenRepository interface {
 type NodeRepository interface {
 	// UpsertNode 按联合主键 (user_id, daemon_id) 写入或更新节点元数据、公钥与最后活跃时间。
 	UpsertNode(ctx context.Context, node NodeRecord) error
+	// UpsertNodeAndRotateToken 在单事务中写入或更新节点元数据；
+	// 若同一 (user_id, daemon_id) 原先绑定了其他 relay_token_id 且同账号下已无其他节点引用该旧令牌，
+	// 则原子吊销该旧令牌并返回被作废的旧令牌 ID。
+	UpsertNodeAndRotateToken(ctx context.Context, node NodeRecord) (supersededTokenID string, err error)
 	// GetNode 查询指定账号名下的单个节点；不存在返回 [ErrNotFound]。
 	GetNode(ctx context.Context, userID, daemonID string) (*NodeRecord, error)
 	// ListNodesByUser 列出指定账号名下全部登记节点（按最后活跃时间倒序）。
 	ListNodesByUser(ctx context.Context, userID string) ([]NodeRecord, error)
 	// DeleteNode 删除指定账号名下的节点记录；不存在返回 [ErrNotFound]。
 	DeleteNode(ctx context.Context, userID, daemonID string) error
+	// DeleteNodeAndRevokeToken 在单事务中删除指定账号名下的节点记录；
+	// 若其关联令牌在同账号下已无其他节点引用，则原子吊销该令牌并返回其 ID（供上层级联断连）。
+	DeleteNodeAndRevokeToken(ctx context.Context, userID, daemonID string, revokedAtMs int64) (revokedTokenID string, err error)
 	// UpdateNodeLastSeen 更新指定节点的最后活跃时间。
 	UpdateNodeLastSeen(ctx context.Context, userID, daemonID string, lastSeenAtMs int64) error
 }

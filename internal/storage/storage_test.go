@@ -747,3 +747,146 @@ func TestSQLiteV3ToV4UpgradePreservesDataAndRevokesLegacyClient(t *testing.T) {
 		t.Fatalf("CreateOAuthAuthCode after v4 upgrade failed: %v", err)
 	}
 }
+
+// ==============================
+// 节点解绑同步吊销与上线无缝轮换原子事务测试
+// ==============================
+
+func TestNodeDeleteAndRotateTokenAtomicity(t *testing.T) {
+	store, err := Open(config.StorageConfig{
+		Driver:     DriverSQLite,
+		SQLitePath: ":memory:",
+	})
+	if err != nil {
+		t.Fatalf("Open sqlite memory failed: %v", err)
+	}
+	defer func() { _ = store.Close() }()
+
+	ctx := context.Background()
+	nowMs := time.Now().UTC().UnixMilli()
+	if err := store.CreateUser(ctx, contracts.User{
+		ID:           "u-node-rot",
+		Username:     "node-rot-user",
+		PasswordHash: "hash",
+		Role:         contracts.UserRoleOwner,
+		CreatedAtMs:  nowMs,
+		UpdatedAtMs:  nowMs,
+	}); err != nil {
+		t.Fatalf("CreateUser failed: %v", err)
+	}
+
+	for _, tok := range []contracts.RelayToken{
+		{ID: "tok-shared", UserID: "u-node-rot", Label: "shared", TokenPrefix: "vhub_shar", TokenHash: "hash-shar", CreatedAtMs: nowMs},
+		{ID: "tok-solo", UserID: "u-node-rot", Label: "solo", TokenPrefix: "vhub_solo", TokenHash: "hash-solo", CreatedAtMs: nowMs + 1},
+		{ID: "tok-next", UserID: "u-node-rot", Label: "next", TokenPrefix: "vhub_next", TokenHash: "hash-next", CreatedAtMs: nowMs + 2},
+	} {
+		if err := store.CreateRelayToken(ctx, tok); err != nil {
+			t.Fatalf("CreateRelayToken(%s) failed: %v", tok.ID, err)
+		}
+	}
+
+	pub1 := bytes.Repeat([]byte{0x11}, contracts.Curve25519PubKeyLen)
+	pub2 := bytes.Repeat([]byte{0x22}, contracts.Curve25519PubKeyLen)
+
+	// 1. 两个节点共享 tok-shared。
+	for _, daemonID := range []string{"d-shared-1", "d-shared-2"} {
+		if superseded, err := store.UpsertNodeAndRotateToken(ctx, contracts.NodeRecord{
+			UserID:             "u-node-rot",
+			DaemonID:           daemonID,
+			RelayTokenID:       "tok-shared",
+			Hostname:           daemonID,
+			OSArch:             "darwin/arm64",
+			DaemonStaticPubKey: pub1,
+			LastSeenAtMs:       nowMs,
+			CreatedAtMs:        nowMs,
+			UpdatedAtMs:        nowMs,
+		}); err != nil || superseded != "" {
+			t.Fatalf("initial UpsertNodeAndRotateToken(%s) got superseded=%q err=%v", daemonID, superseded, err)
+		}
+	}
+
+	// 删除 d-shared-1 时，因 d-shared-2 仍引用 tok-shared，不能误吊销 tok-shared。
+	revokedID, err := store.DeleteNodeAndRevokeToken(ctx, "u-node-rot", "d-shared-1", nowMs+10)
+	if err != nil || revokedID != "" {
+		t.Fatalf("expected empty revokedID while shared node remains, got revokedID=%q err=%v", revokedID, err)
+	}
+	sharedTok, err := store.GetRelayTokenByHash(ctx, "hash-shar")
+	if err != nil || sharedTok.RevokedAtMs != 0 {
+		t.Fatalf("expected tok-shared still active, got %+v err=%v", sharedTok, err)
+	}
+
+	// 删除最后一个引用者 d-shared-2 时，应原子吊销 tok-shared 并返回其 ID。
+	revokedID, err = store.DeleteNodeAndRevokeToken(ctx, "u-node-rot", "d-shared-2", nowMs+20)
+	if err != nil || revokedID != "tok-shared" {
+		t.Fatalf("expected revokedID=tok-shared on last node delete, got revokedID=%q err=%v", revokedID, err)
+	}
+	sharedTok, err = store.GetRelayTokenByHash(ctx, "hash-shar")
+	if err != nil || sharedTok.RevokedAtMs != nowMs+20 {
+		t.Fatalf("expected tok-shared revoked at %d, got %+v err=%v", nowMs+20, sharedTok, err)
+	}
+
+	// 删除不存在节点返回 ErrNotFound。
+	if _, err := store.DeleteNodeAndRevokeToken(ctx, "u-node-rot", "nonexistent", nowMs+30); !errors.Is(err, contracts.ErrNotFound) {
+		t.Fatalf("expected ErrNotFound for missing node, got %v", err)
+	}
+
+	// 2. 同一节点使用同一 tok-solo 重复上线：不应吊销 tok-solo。
+	if superseded, err := store.UpsertNodeAndRotateToken(ctx, contracts.NodeRecord{
+		UserID:             "u-node-rot",
+		DaemonID:           "d-rot",
+		RelayTokenID:       "tok-solo",
+		Hostname:           "host-1",
+		OSArch:             "linux/amd64",
+		DaemonStaticPubKey: pub1,
+		LastSeenAtMs:       nowMs + 40,
+		CreatedAtMs:        nowMs + 40,
+		UpdatedAtMs:        nowMs + 40,
+	}); err != nil || superseded != "" {
+		t.Fatalf("first solo upsert got superseded=%q err=%v", superseded, err)
+	}
+	if superseded, err := store.UpsertNodeAndRotateToken(ctx, contracts.NodeRecord{
+		UserID:             "u-node-rot",
+		DaemonID:           "d-rot",
+		RelayTokenID:       "tok-solo",
+		Hostname:           "host-1-reconnected",
+		OSArch:             "linux/amd64",
+		DaemonStaticPubKey: pub1,
+		LastSeenAtMs:       nowMs + 50,
+		CreatedAtMs:        nowMs + 50,
+		UpdatedAtMs:        nowMs + 50,
+	}); err != nil || superseded != "" {
+		t.Fatalf("same-token reconnect should not supersede token, got superseded=%q err=%v", superseded, err)
+	}
+	soloTok, err := store.GetRelayTokenByHash(ctx, "hash-solo")
+	if err != nil || soloTok.RevokedAtMs != 0 {
+		t.Fatalf("expected tok-solo still active after same-token reconnect, got %+v err=%v", soloTok, err)
+	}
+
+	// 3. 同一节点换用 tok-next 上线：自动原子吊销旧独占 tok-solo 并返回 supersededTokenID=tok-solo。
+	superseded, err := store.UpsertNodeAndRotateToken(ctx, contracts.NodeRecord{
+		UserID:             "u-node-rot",
+		DaemonID:           "d-rot",
+		RelayTokenID:       "tok-next",
+		Hostname:           "host-1-rotated",
+		OSArch:             "linux/amd64",
+		DaemonStaticPubKey: pub2,
+		LastSeenAtMs:       nowMs + 60,
+		CreatedAtMs:        nowMs + 60,
+		UpdatedAtMs:        nowMs + 60,
+	})
+	if err != nil || superseded != "tok-solo" {
+		t.Fatalf("expected superseded=tok-solo on token rotation, got superseded=%q err=%v", superseded, err)
+	}
+	soloTok, err = store.GetRelayTokenByHash(ctx, "hash-solo")
+	if err != nil || soloTok.RevokedAtMs != nowMs+60 {
+		t.Fatalf("expected tok-solo revoked at %d after rotation, got %+v err=%v", nowMs+60, soloTok, err)
+	}
+	nextTok, err := store.GetRelayTokenByHash(ctx, "hash-next")
+	if err != nil || nextTok.RevokedAtMs != 0 {
+		t.Fatalf("expected tok-next active after rotation, got %+v err=%v", nextTok, err)
+	}
+	nodeRec, err := store.GetNode(ctx, "u-node-rot", "d-rot")
+	if err != nil || nodeRec.RelayTokenID != "tok-next" {
+		t.Fatalf("expected node bound to tok-next, got %+v err=%v", nodeRec, err)
+	}
+}

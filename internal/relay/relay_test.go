@@ -458,8 +458,9 @@ func TestDaemonControlHubConnGenFencingAndRevokeCascade(t *testing.T) {
 // ==============================
 
 type memNodeRepo struct {
-	mu    sync.Mutex
-	nodes map[contracts.NodeKey]contracts.NodeRecord
+	mu            sync.Mutex
+	nodes         map[contracts.NodeKey]contracts.NodeRecord
+	revokedTokens map[string]int64
 }
 
 func (m *memNodeRepo) UpsertNode(_ context.Context, node contracts.NodeRecord) error {
@@ -470,6 +471,34 @@ func (m *memNodeRepo) UpsertNode(_ context.Context, node contracts.NodeRecord) e
 	}
 	m.nodes[contracts.NodeKey{UserID: node.UserID, DaemonID: node.DaemonID}] = node
 	return nil
+}
+
+func (m *memNodeRepo) UpsertNodeAndRotateToken(_ context.Context, node contracts.NodeRecord) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if m.nodes == nil {
+		m.nodes = make(map[contracts.NodeKey]contracts.NodeRecord)
+	}
+	key := contracts.NodeKey{UserID: node.UserID, DaemonID: node.DaemonID}
+	prevTokenID := m.nodes[key].RelayTokenID
+	m.nodes[key] = node
+	if prevTokenID != "" && prevTokenID != node.RelayTokenID {
+		inUse := false
+		for k, v := range m.nodes {
+			if k.UserID == node.UserID && v.RelayTokenID == prevTokenID {
+				inUse = true
+				break
+			}
+		}
+		if !inUse {
+			if m.revokedTokens == nil {
+				m.revokedTokens = make(map[string]int64)
+			}
+			m.revokedTokens[prevTokenID] = node.UpdatedAtMs
+			return prevTokenID, nil
+		}
+	}
+	return "", nil
 }
 
 func (m *memNodeRepo) GetNode(_ context.Context, userID, daemonID string) (*contracts.NodeRecord, error) {
@@ -503,6 +532,30 @@ func (m *memNodeRepo) DeleteNode(_ context.Context, userID, daemonID string) err
 	}
 	delete(m.nodes, key)
 	return nil
+}
+
+func (m *memNodeRepo) DeleteNodeAndRevokeToken(_ context.Context, userID, daemonID string, revokedAtMs int64) (string, error) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	key := contracts.NodeKey{UserID: userID, DaemonID: daemonID}
+	rec, ok := m.nodes[key]
+	if !ok {
+		return "", contracts.ErrNotFound
+	}
+	delete(m.nodes, key)
+	if rec.RelayTokenID != "" {
+		for k, v := range m.nodes {
+			if k.UserID == userID && v.RelayTokenID == rec.RelayTokenID {
+				return "", nil
+			}
+		}
+		if m.revokedTokens == nil {
+			m.revokedTokens = make(map[string]int64)
+		}
+		m.revokedTokens[rec.RelayTokenID] = revokedAtMs
+		return rec.RelayTokenID, nil
+	}
+	return "", nil
 }
 
 func (m *memNodeRepo) UpdateNodeLastSeen(_ context.Context, userID, daemonID string, lastSeenAtMs int64) error {

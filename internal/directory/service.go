@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"time"
 
 	"github.com/VerdorAI/VerdorHub/internal/contracts"
 )
@@ -23,6 +24,7 @@ type Service struct {
 	online   contracts.OnlineNodeRegistry
 	notifier contracts.RelayControlNotifier
 	opener   contracts.RelaySessionOpener
+	now      func() time.Time
 }
 
 // NewService 创建 [Service] 实例，组合持久化仓储、内存实时在线表、吊销通知器与中继会话开启器。
@@ -37,6 +39,7 @@ func NewService(
 		online:   online,
 		notifier: notifier,
 		opener:   opener,
+		now:      time.Now,
 	}
 }
 
@@ -120,7 +123,8 @@ func (s *Service) ListMyNodes(ctx context.Context, userID string) ([]contracts.N
 	return views, nil
 }
 
-// RemoveMyNode 删除归属指定账号的持久化节点记录，并立即通知控制面踢下线该节点及其活跃隧道。
+// RemoveMyNode 在单事务中删除归属指定账号的节点记录并吊销其独占令牌，
+// 随后立即通知控制面踢下线该节点及其活跃隧道和待注册连接，防止旧令牌残留复活。
 func (s *Service) RemoveMyNode(ctx context.Context, userID, daemonID string) error {
 	userID = strings.TrimSpace(userID)
 	daemonID = strings.TrimSpace(daemonID)
@@ -131,11 +135,19 @@ func (s *Service) RemoveMyNode(ctx context.Context, userID, daemonID string) err
 		return fmt.Errorf("node repository is not configured")
 	}
 
-	if err := s.repo.DeleteNode(ctx, userID, daemonID); err != nil {
+	nowFn := s.now
+	if nowFn == nil {
+		nowFn = time.Now
+	}
+	revokedTokenID, err := s.repo.DeleteNodeAndRevokeToken(ctx, userID, daemonID, nowFn().UTC().UnixMilli())
+	if err != nil {
 		return err
 	}
 	if s.notifier != nil {
 		s.notifier.DisconnectNode(userID, daemonID, contracts.RevokeReasonNodeRemoved)
+		if revokedTokenID != "" {
+			s.notifier.DisconnectByTokenID(revokedTokenID, contracts.RevokeReasonTokenRevoked)
+		}
 	}
 	return nil
 }

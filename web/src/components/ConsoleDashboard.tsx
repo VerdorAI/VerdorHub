@@ -36,6 +36,12 @@ interface ConsoleDashboardProps {
 
 type TabKey = 'nodes' | 'oauth' | 'security';
 
+interface FreshPairingContext {
+  label: string;
+  mode: 'create' | 'reissue' | 'rotate';
+  revokedOldTokenPrefix?: string;
+}
+
 function formatTime(msRaw: string | number): string {
   const n = Number(msRaw || 0);
   if (!n) return '—';
@@ -66,10 +72,14 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
   const [pairLabel, setPairLabel] = React.useState('');
   const [pairTTL, setPairTTL] = React.useState(600);
   const [freshPairingCode, setFreshPairingCode] = React.useState<string>('');
+  const [freshPairingContext, setFreshPairingContext] = React.useState<FreshPairingContext | null>(null);
   const [copiedKey, setCopiedKey] = React.useState<'link' | 'code' | null>(null);
+  const [busyActionKey, setBusyActionKey] = React.useState<string | null>(null);
   const [daemonPairingLinks, setDaemonPairingLinks] = React.useState<DaemonPairingLinkInfo[]>([]);
   const [nodes, setNodes] = React.useState<NodeInfo[]>([]);
   const [relayTokens, setRelayTokens] = React.useState<RelayTokenInfo[]>([]);
+  const pairingBannerRef = React.useRef<HTMLDivElement | null>(null);
+  const scrollBannerPendingRef = React.useRef(false);
 
   // 纯控制端 / 移动端 OAuth2 授权记录
   const [oauthGrants, setOAuthGrants] = React.useState<OAuthGrantInfo[]>([]);
@@ -127,29 +137,80 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
 
   const fullPairingUrl = freshPairingCode ? `${window.location.origin}#${freshPairingCode}` : '';
 
-  const handleCreatePairing = async (e: React.FormEvent) => {
-    e.preventDefault();
+  React.useEffect(() => {
+    if (!fullPairingUrl || !scrollBannerPendingRef.current) return;
+    scrollBannerPendingRef.current = false;
+    pairingBannerRef.current?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }, [fullPairingUrl, freshPairingContext]);
+
+  const refreshNodesAndTokens = React.useCallback(async () => {
+    const [linksRes, nodesRes, tokensRes] = await Promise.all([
+      hubApi.listDaemonPairingLinks(),
+      hubApi.listMyNodes(),
+      hubApi.listRelayTokens(),
+    ]);
+    setDaemonPairingLinks(linksRes.links ?? []);
+    setNodes(nodesRes.nodes ?? []);
+    setRelayTokens(tokensRes.tokens ?? []);
+  }, []);
+
+  const runBusyAction = async (
+    actionKey: string,
+    fallbackErrMsg: string,
+    task: () => Promise<void>,
+  ) => {
+    if (busyActionKey !== null) return;
+    setBusyActionKey(actionKey);
     setError('');
     try {
-      const res = await hubApi.createDaemonPairingLink(pairLabel.trim() || '新主机节点', pairTTL);
-      setFreshPairingCode(res.plaintextCode);
-      setPairLabel('');
-      const linksRes = await hubApi.listDaemonPairingLinks();
-      setDaemonPairingLinks(linksRes.links ?? []);
+      await task();
     } catch (err) {
-      setError(err instanceof Error ? err.message : '生成节点配对链接失败');
+      setError(err instanceof Error ? err.message : fallbackErrMsg);
+    } finally {
+      setBusyActionKey(null);
     }
   };
 
-  const handleRevokePairingLink = async (linkId: string) => {
-    setError('');
+  const issueFreshPairingLink = async (
+    label: string,
+    mode: FreshPairingContext['mode'],
+    opts?: { revokeTokenId?: string; revokedOldTokenPrefix?: string; shouldScroll?: boolean },
+  ) => {
+    const targetLabel = label.trim() || '新主机节点';
+    if (opts?.revokeTokenId) {
+      await hubApi.revokeRelayToken(opts.revokeTokenId);
+    }
     try {
+      const res = await hubApi.createDaemonPairingLink(targetLabel, pairTTL);
+      if (opts?.shouldScroll) {
+        scrollBannerPendingRef.current = true;
+      }
+      setCopiedKey(null);
+      setFreshPairingCode(res.plaintextCode);
+      setFreshPairingContext({
+        label: targetLabel,
+        mode,
+        revokedOldTokenPrefix: opts?.revokedOldTokenPrefix,
+      });
+    } finally {
+      await refreshNodesAndTokens();
+    }
+  };
+
+  const handleCreatePairing = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await runBusyAction('pairing:create', '生成节点配对链接失败', async () => {
+      await issueFreshPairingLink(pairLabel, 'create');
+      setPairLabel('');
+    });
+  };
+
+  const handleRevokePairingLink = async (linkId: string) => {
+    await runBusyAction(`pairing-revoke:${linkId}`, '作废配对链接失败', async () => {
       await hubApi.revokeDaemonPairingLink(linkId);
       const linksRes = await hubApi.listDaemonPairingLinks();
       setDaemonPairingLinks(linksRes.links ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '作废配对链接失败');
-    }
+    });
   };
 
   const handleRevokeOAuthGrant = async (grantId: string) => {
@@ -164,15 +225,10 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
   };
 
   const handleRevokeRelayToken = async (tokenId: string) => {
-    setError('');
-    try {
+    await runBusyAction(`token-revoke:${tokenId}`, '吊销令牌失败', async () => {
       await hubApi.revokeRelayToken(tokenId);
-      const [listRes, nodesRes] = await Promise.all([hubApi.listRelayTokens(), hubApi.listMyNodes()]);
-      setRelayTokens(listRes.tokens ?? []);
-      setNodes(nodesRes.nodes ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '吊销令牌失败');
-    }
+      await refreshNodesAndTokens();
+    });
   };
 
   const tokenById = React.useMemo(() => {
@@ -188,15 +244,64 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
     return relayTokens.filter((t) => Number(t.revokedAtMs) === 0 && !attachedIds.has(t.tokenId));
   }, [nodes, relayTokens]);
 
-  const handleRemoveNode = async (daemonId: string) => {
-    setError('');
-    try {
-      await hubApi.removeMyNode(daemonId);
-      const nodesRes = await hubApi.listMyNodes();
-      setNodes(nodesRes.nodes ?? []);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : '解绑节点失败');
+  const unattachedTokenById = React.useMemo(() => {
+    const map = new Map<string, RelayTokenInfo>();
+    for (const tok of unattachedActiveTokens) {
+      map.set(tok.tokenId, tok);
     }
+    return map;
+  }, [unattachedActiveTokens]);
+
+  const attachedActiveTokenIds = React.useMemo(() => {
+    const set = new Set<string>();
+    for (const n of nodes) {
+      if (!n.relayTokenId) continue;
+      const tok = tokenById.get(n.relayTokenId);
+      if (tok && Number(tok.revokedAtMs) === 0) {
+        set.add(n.relayTokenId);
+      }
+    }
+    return set;
+  }, [nodes, tokenById]);
+
+  const handleRemoveNode = async (daemonId: string) => {
+    await runBusyAction(`node-remove:${daemonId}`, '解绑节点失败', async () => {
+      await hubApi.removeMyNode(daemonId);
+      await refreshNodesAndTokens();
+    });
+  };
+
+  const handleReissueForNode = async (node: NodeInfo, mode: 'reissue' | 'rotate') => {
+    await runBusyAction(`node-${mode}:${node.daemonId}`, '签发节点配对链接失败', async () => {
+      await issueFreshPairingLink(node.hostname || node.daemonId, mode, { shouldScroll: true });
+    });
+  };
+
+  const handleReplaceUnattachedToken = async (tok: RelayTokenInfo) => {
+    await runBusyAction(`token-reissue:${tok.tokenId}`, '作废旧令牌并重签配对链接失败', async () => {
+      await issueFreshPairingLink(tok.label, 'reissue', {
+        revokeTokenId: tok.tokenId,
+        revokedOldTokenPrefix: tok.tokenPrefix,
+        shouldScroll: true,
+      });
+    });
+  };
+
+  const handleReissueFromHistoryLink = async (link: DaemonPairingLinkInfo, orphanToken?: RelayTokenInfo) => {
+    const actionKey = orphanToken ? `link-reissue-orphan:${link.linkId}` : `link-reissue:${link.linkId}`;
+    await runBusyAction(actionKey, '重新生成配对链接失败', async () => {
+      if (orphanToken) {
+        await issueFreshPairingLink(link.label, 'reissue', {
+          revokeTokenId: orphanToken.tokenId,
+          revokedOldTokenPrefix: orphanToken.tokenPrefix,
+          shouldScroll: true,
+        });
+        return;
+      }
+      const mode: FreshPairingContext['mode'] =
+        link.issuedTokenId && attachedActiveTokenIds.has(link.issuedTokenId) ? 'rotate' : 'reissue';
+      await issueFreshPairingLink(link.label, mode, { shouldScroll: true });
+    });
   };
 
   const handleAddPasskey = async () => {
@@ -372,21 +477,40 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
 
               <button
                 type="submit"
-                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium text-white cursor-pointer"
+                disabled={busyActionKey !== null}
+                className="inline-flex items-center gap-1.5 rounded-xl px-4 py-2 text-sm font-medium text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                 style={{ backgroundColor: 'var(--accent)' }}
               >
                 <Plus className="h-4 w-4" />
-                生成节点配对链接
+                {busyActionKey === 'pairing:create' ? '生成中…' : '生成节点配对链接'}
               </button>
             </form>
 
             {fullPairingUrl && (
               <div
+                ref={pairingBannerRef}
                 className="space-y-2 rounded-xl border p-4"
                 style={{ backgroundColor: 'var(--accent-soft)', borderColor: 'var(--accent)' }}
               >
-                <div className="flex items-center justify-between gap-2 text-xs font-medium">
-                  <span>一次性节点配对链接已生成（仅展示这一次，兑换为长期 vhub_ 后立即失效）</span>
+                <div className="space-y-1 text-xs">
+                  <div className="font-medium">
+                    {freshPairingContext?.mode === 'rotate'
+                      ? `已为节点「${freshPairingContext.label}」生成轮换配对链接（仅展示这一次，兑换后立即失效）`
+                      : freshPairingContext?.mode === 'reissue' && freshPairingContext.revokedOldTokenPrefix
+                        ? `已作废原未上线孤立令牌 ${freshPairingContext.revokedOldTokenPrefix}… 并为「${freshPairingContext.label}」生成新配对链接`
+                        : freshPairingContext?.mode === 'reissue'
+                          ? `已为节点「${freshPairingContext.label}」重新签发配对链接（仅展示这一次，兑换后立即失效）`
+                          : '一次性节点配对链接已生成（仅展示这一次，兑换为长期 vhub_ 后立即失效）'}
+                  </div>
+                  {freshPairingContext && (
+                    <div style={{ color: 'var(--text-muted)' }}>
+                      {freshPairingContext.mode === 'rotate'
+                        ? '粘贴到目标宿主机重新接入后，新令牌将自动接管该节点并作废旧令牌；当前在线连接在此期间不受影响。'
+                        : freshPairingContext.mode === 'reissue'
+                          ? '请将该链接粘贴到目标宿主机重新接入，新令牌上线后将自动接管该节点并恢复连接。'
+                          : `目标节点备注：${freshPairingContext.label}`}
+                    </div>
+                  )}
                 </div>
                 <div
                   className="select-text break-all rounded-lg border px-3 py-2 font-mono text-xs"
@@ -428,6 +552,10 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
                     const revoked = Number(l.revokedAtMs) > 0;
                     const expired = !consumed && !revoked && Number(l.expiresAtMs) <= Date.now();
                     const statusText = consumed ? '已兑换' : revoked ? '已作废' : expired ? '已过期' : '待使用';
+                    const orphanToken =
+                      statusText === '已兑换' && l.issuedTokenId
+                        ? unattachedTokenById.get(l.issuedTokenId)
+                        : undefined;
                     return (
                       <div key={l.linkId} className="flex flex-wrap items-center justify-between gap-2 py-2">
                         <div>
@@ -440,14 +568,38 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
                             {l.issuedTokenId ? ` · 节点令牌 ${l.issuedTokenId.slice(0, 8)}` : ''} · 到期：{formatTime(l.expiresAtMs)})
                           </span>
                         </div>
-                        {statusText === '待使用' && (
+                        {statusText === '待使用' ? (
                           <button
                             type="button"
+                            disabled={busyActionKey !== null}
                             onClick={() => void handleRevokePairingLink(l.linkId)}
-                            className="rounded-lg border px-2 py-1 text-xs cursor-pointer"
+                            className="rounded-lg border px-2 py-1 text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                             style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
                           >
-                            作废
+                            {busyActionKey === `pairing-revoke:${l.linkId}` ? '作废中…' : '作废'}
+                          </button>
+                        ) : orphanToken ? (
+                          <button
+                            type="button"
+                            disabled={busyActionKey !== null}
+                            onClick={() => void handleReissueFromHistoryLink(l, orphanToken)}
+                            className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 text-xs font-medium text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            style={{ backgroundColor: 'var(--accent)' }}
+                            title="先作废尚未上线的旧孤立令牌，再生成新一次性配对链接"
+                          >
+                            <Link2 className="h-3 w-3" />
+                            {busyActionKey === `link-reissue-orphan:${l.linkId}` ? '重签中…' : '作废旧令牌并重签'}
+                          </button>
+                        ) : (
+                          <button
+                            type="button"
+                            disabled={busyActionKey !== null}
+                            onClick={() => void handleReissueFromHistoryLink(l)}
+                            className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 text-xs cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                            style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
+                          >
+                            <Link2 className="h-3 w-3" />
+                            {busyActionKey === `link-reissue:${l.linkId}` ? '生成中…' : '重新生成新链接'}
                           </button>
                         )}
                       </div>
@@ -476,6 +628,7 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
                     {nodes.map((n) => {
                       const boundToken = n.relayTokenId ? tokenById.get(n.relayTokenId) : undefined;
                       const tokenRevoked = boundToken ? Number(boundToken.revokedAtMs) > 0 : false;
+                      const needsReissue = !boundToken || tokenRevoked;
                       return (
                         <div key={n.daemonId} className="flex flex-wrap items-center justify-between gap-3 py-3 text-xs">
                           <div className="space-y-1">
@@ -507,26 +660,60 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
                               </code>
                               <span className="ml-2">最后活跃：{formatTime(n.lastSeenUnixMs)}</span>
                             </div>
+                            {needsReissue && (
+                              <div style={{ color: tokenRevoked ? 'var(--danger)' : 'var(--warn)' }}>
+                                {tokenRevoked
+                                  ? '当前令牌已吊销，请重新签发配对链接并在宿主机重新接入'
+                                  : '当前节点缺少有效绑定令牌，请重新签发配对链接并在宿主机重新接入'}
+                              </div>
+                            )}
                           </div>
                           <div className="flex flex-wrap items-center gap-2">
-                            {boundToken && !tokenRevoked && (
+                            {needsReissue ? (
                               <button
                                 type="button"
-                                onClick={() => void handleRevokeRelayToken(boundToken.tokenId)}
-                                className="rounded-lg border px-2.5 py-1 cursor-pointer"
-                                style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
+                                disabled={busyActionKey !== null}
+                                onClick={() => void handleReissueForNode(n, 'reissue')}
+                                className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                style={{ backgroundColor: 'var(--accent)' }}
                               >
-                                吊销并踢下线
+                                <Link2 className="h-3.5 w-3.5" />
+                                {busyActionKey === `node-reissue:${n.daemonId}` ? '签发中…' : '重新签发配对链接'}
                               </button>
+                            ) : (
+                              <>
+                                <button
+                                  type="button"
+                                  disabled={busyActionKey !== null}
+                                  onClick={() => void handleReissueForNode(n, 'rotate')}
+                                  className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                  style={{ borderColor: 'var(--border)', color: 'var(--text)' }}
+                                  title="生成新配对链接以平滑轮换当前节点令牌，宿主机用新链接上线后旧令牌将自动作废"
+                                >
+                                  <Link2 className="h-3.5 w-3.5" />
+                                  {busyActionKey === `node-rotate:${n.daemonId}` ? '生成中…' : '轮换配对链接'}
+                                </button>
+                                <button
+                                  type="button"
+                                  disabled={busyActionKey !== null}
+                                  onClick={() => void handleRevokeRelayToken(boundToken.tokenId)}
+                                  className="rounded-lg border px-2.5 py-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                                  style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
+                                >
+                                  {busyActionKey === `token-revoke:${boundToken.tokenId}` ? '吊销中…' : '吊销并踢下线'}
+                                </button>
+                              </>
                             )}
                             <button
                               type="button"
+                              disabled={busyActionKey !== null}
                               onClick={() => void handleRemoveNode(n.daemonId)}
-                              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 cursor-pointer"
+                              className="inline-flex items-center gap-1 rounded-lg border px-2.5 py-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
                               style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
+                              title="解绑节点并同步吊销其独占令牌，防止旧令牌重新上线"
                             >
                               <Trash2 className="h-3.5 w-3.5" />
-                              解绑
+                              {busyActionKey === `node-remove:${n.daemonId}` ? '解绑中…' : '解绑并吊销'}
                             </button>
                           </div>
                         </div>
@@ -553,14 +740,27 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user
                               ID: {t.tokenId.slice(0, 8)} · 兑换时间：{formatTime(t.createdAtMs)}
                             </span>
                           </div>
-                          <button
-                            type="button"
-                            onClick={() => void handleRevokeRelayToken(t.tokenId)}
-                            className="rounded-lg border px-2.5 py-1 cursor-pointer"
-                            style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
-                          >
-                            吊销并踢下线
-                          </button>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              disabled={busyActionKey !== null}
+                              onClick={() => void handleReplaceUnattachedToken(t)}
+                              className="inline-flex items-center gap-1 rounded-lg px-2.5 py-1 font-medium text-white cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              style={{ backgroundColor: 'var(--accent)' }}
+                            >
+                              <Link2 className="h-3.5 w-3.5" />
+                              {busyActionKey === `token-reissue:${t.tokenId}` ? '重签中…' : '作废并重新生成链接'}
+                            </button>
+                            <button
+                              type="button"
+                              disabled={busyActionKey !== null}
+                              onClick={() => void handleRevokeRelayToken(t.tokenId)}
+                              className="rounded-lg border px-2.5 py-1 cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                              style={{ borderColor: 'var(--border)', color: 'var(--danger)' }}
+                            >
+                              {busyActionKey === `token-revoke:${t.tokenId}` ? '吊销中…' : '吊销并踢下线'}
+                            </button>
+                          </div>
                         </div>
                       ))}
                     </div>
