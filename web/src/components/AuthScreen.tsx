@@ -1,5 +1,18 @@
+/**
+ * `[Web]` VerdorHub 管理员认证与强制二次验证（MFA）独立安全闸组件。
+ *
+ * @remarks
+ * 依据 `design/0033`、`spec/0007` 与方向 B 独立安全闸定稿，承接四阶段状态迁移：
+ * 1. `credentials`：账号密码登录，或在 `REGISTRATION_MODE_OPEN` 下自助注册；
+ * 2. `mfa_enroll`：强制 MFA 策略下首次绑定 Passkey 或验证器（`scope=mfa_enroll`）；
+ * 3. `mfa_verify`：已绑因子账号执行 Passkey、6 格分段动态码或备用恢复码二次验证（`scope=mfa_verify`）；
+ * 4. `recovery_codes`：首次启用 MFA 时一次性展示 10 组高熵备用恢复码并支持一键全部复制。
+ *
+ * @packageDocumentation
+ */
+
 import React from 'react';
-import { Fingerprint, KeyRound, Lock, ShieldCheck, Smartphone } from 'lucide-react';
+import { Check, Copy, Fingerprint, KeyRound, Lock, ShieldCheck, Smartphone } from 'lucide-react';
 import {
   hubApi,
   HubRpcError,
@@ -12,6 +25,7 @@ import {
   type ServerPolicy,
   type TotpEnrollment,
 } from '../api/hub';
+import { BrandLockup } from './BrandLockup';
 import { QrMatrixSvg } from './QrMatrixSvg';
 
 // ==============================
@@ -19,8 +33,10 @@ import { QrMatrixSvg } from './QrMatrixSvg';
 // ==============================
 
 interface AuthScreenProps {
-  policy: ServerPolicy;                   // 实例策略摘要（决定是否开放注册与 Passkey 可用性）
-  onAuthenticated: (tokens: AuthTokens) => void; // 认证及必要 MFA 绑定/核验完成后的回调
+  /** 实例策略摘要（决定是否开放注册与 Passkey 可用性）。 */
+  policy: ServerPolicy;
+  /** 认证及必要 MFA 绑定/核验完成后的回调。 */
+  onAuthenticated: (tokens: AuthTokens) => void;
 }
 
 type Stage =
@@ -30,18 +46,83 @@ type Stage =
   | { kind: 'recovery_codes'; codes: string[]; tokens: AuthTokens };
 
 // ==============================
+// 私有 6 格分段动态码输入组件
+// ==============================
+
+interface OtpSixCellsProps {
+  value: string;
+  onChange: (next: string) => void;
+  disabled?: boolean;
+}
+
+const OtpSixCells: React.FC<OtpSixCellsProps> = ({ value, onChange, disabled }) => {
+  const inputRefs = React.useRef<Array<HTMLInputElement | null>>([]);
+  const digits = Array.from({ length: 6 }, (_, i) => value[i] ?? '');
+
+  const setDigitAt = (index: number, raw: string) => {
+    const cleaned = raw.replace(/\D/g, '');
+    if (!cleaned) {
+      const nextArr = [...digits];
+      nextArr[index] = '';
+      onChange(nextArr.join(''));
+      return;
+    }
+    if (cleaned.length > 1) {
+      const merged = cleaned.slice(0, 6);
+      onChange(merged);
+      const focusIdx = Math.min(5, merged.length - 1);
+      inputRefs.current[focusIdx]?.focus();
+      return;
+    }
+    const nextArr = [...digits];
+    nextArr[index] = cleaned;
+    onChange(nextArr.join(''));
+    if (index < 5) {
+      inputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  const handleKeyDown = (index: number, e: React.KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === 'Backspace' && !digits[index] && index > 0) {
+      inputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowLeft' && index > 0) {
+      inputRefs.current[index - 1]?.focus();
+    } else if (e.key === 'ArrowRight' && index < 5) {
+      inputRefs.current[index + 1]?.focus();
+    }
+  };
+
+  return (
+    <div className="hub-otp-grid">
+      {digits.map((ch, idx) => (
+        <input
+          key={idx}
+          ref={(el) => {
+            inputRefs.current[idx] = el;
+          }}
+          type="text"
+          inputMode="numeric"
+          autoComplete={idx === 0 ? 'one-time-code' : 'off'}
+          maxLength={6}
+          disabled={disabled}
+          value={ch}
+          aria-label={`动态码第 ${idx + 1} 位`}
+          onChange={(e) => setDigitAt(idx, e.target.value)}
+          onKeyDown={(e) => handleKeyDown(idx, e)}
+          onFocus={(e) => e.currentTarget.select()}
+          className="hub-otp-cell"
+        />
+      ))}
+    </div>
+  );
+};
+
+// ==============================
 // 导出登录、注册与 MFA 流程组件
 // ==============================
 
 /**
- * VerdorHub 管理员认证与强制二次验证（MFA）交互视图。
- *
- * @remarks
- * 依据 `design/0033` 与 `spec/0007` 承接四阶段状态迁移：
- * 1. `credentials`：账号密码登录，或在 `REGISTRATION_MODE_OPEN` 下自助注册；
- * 2. `mfa_enroll`：强制 MFA 策略下首次绑定 Passkey 或 TOTP（`scope=mfa_enroll`）；
- * 3. `mfa_verify`：已绑因子账号执行 Passkey、TOTP 或备用恢复码二次验证（`scope=mfa_verify`）；
- * 4. `recovery_codes`：首次启用 MFA 时一次性展示 10 组高熵备用恢复码。
+ * 方向 B 独立安全闸风格的 VerdorHub 管理员认证与强制 MFA 交互视图。
  */
 export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated }) => {
   const [stage, setStage] = React.useState<Stage>({ kind: 'credentials', mode: 'login' });
@@ -56,9 +137,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
   const [recoveryInput, setRecoveryInput] = React.useState('');
   const [passkeyLabel, setPasskeyLabel] = React.useState('我的通行密钥');
   const [verifyTab, setVerifyTab] = React.useState<'totp' | 'passkey' | 'recovery'>('totp');
+  const [copiedRecovery, setCopiedRecovery] = React.useState(false);
 
   const canRegister = policy.registrationMode === 'REGISTRATION_MODE_OPEN';
   const passkeyBrowserReady = policy.passkeyEnabled && isPasskeySupported();
+  const hostLabel = typeof window !== 'undefined' ? window.location.host : 'verdor-hub';
 
   const handleCredentialsSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -72,7 +155,6 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
           onAuthenticated(res.tokens);
           return;
         }
-        // 强制 MFA 模式下注册仅建账号，随即登录进入首次绑定流
       }
       const res = await hubApi.login(username.trim(), password);
       if (res.tokens) {
@@ -214,28 +296,64 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
     }
   };
 
+  const handleCopyRecoveryCodes = async (codes: string[]) => {
+    try {
+      await navigator.clipboard.writeText(codes.join('\n'));
+      setCopiedRecovery(true);
+      setTimeout(() => setCopiedRecovery(false), 1800);
+    } catch {
+      // Ignore clipboard failure.
+    }
+  };
+
   return (
     <div
-      className="mx-auto mt-8 w-full max-w-md rounded-2xl border p-6 shadow-sm"
-      style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+      className="mx-auto w-full max-w-[440px] rounded-2xl border p-6 sm:p-7"
+      style={{
+        backgroundColor: 'var(--bg-surface)',
+        borderColor: 'var(--border-hairline)',
+        boxShadow: 'var(--shadow-float)',
+      }}
     >
+      {/* 卡片顶部锁字与运行模式标识 */}
+      <div className="mb-5 flex items-center justify-between gap-3">
+        <BrandLockup />
+        <span className="hub-pill hub-pill-muted">
+          {policy.registrationMode === 'REGISTRATION_MODE_CLOSED_SINGLE_OWNER' ? '单主账号受控' : '多账号开放'}
+        </span>
+      </div>
+
       {stage.kind === 'credentials' && (
         <form onSubmit={handleCredentialsSubmit} className="space-y-4">
-          <div className="space-y-1">
-            <h2 className="text-lg font-semibold">
-              {stage.mode === 'login' ? '登录 VerdorHub 控制台' : '注册新账号'}
+          <div>
+            <h2 className="text-[19px] font-bold" style={{ color: 'var(--text-primary)' }}>
+              {stage.mode === 'login' ? '登录私有中继控制台' : '注册主账号'}
             </h2>
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              {policy.registrationMode === 'REGISTRATION_MODE_CLOSED_SINGLE_OWNER'
-                ? '本实例仅允许主账号登录管理在线节点、签发节点接入链接与控制端授权'
-                : '登录账号后可管理名下节点、签发节点接入链接并授权控制端'}
+            <p className="mt-1 text-[13px]" style={{ color: 'var(--text-muted)' }}>
+              实例 <span className="mono">{hostLabel}</span>
+              {policy.mfaPolicy === 'MFA_POLICY_REQUIRED' ? ' · 已启用强制二步验证保护' : ''}
             </p>
+          </div>
+
+          {/* 方向 B 微缩接线桥接指示带 */}
+          <div className="hub-gate-bridge">
+            <span className="mono" style={{ color: 'var(--text-secondary)' }}>
+              管理终端
+            </span>
+            <span className="hub-gate-bridge-line" />
+            <span className="mono font-semibold" style={{ color: 'var(--accent)' }}>
+              TLS 1.3 · 零明文
+            </span>
+            <span className="hub-gate-bridge-line" />
+            <span className="mono" style={{ color: 'var(--text-secondary)' }}>
+              盲转发核
+            </span>
           </div>
 
           {canRegister && (
             <div
-              className="grid grid-cols-2 gap-1 rounded-xl p-1"
-              style={{ backgroundColor: 'var(--surface-subtle)' }}
+              className="grid grid-cols-2 gap-1 rounded-xl border p-1"
+              style={{ backgroundColor: 'var(--bg-subtle)', borderColor: 'var(--border-hairline)' }}
             >
               {(['login', 'register'] as const).map((m) => (
                 <button
@@ -247,8 +365,9 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
                   }}
                   className="rounded-lg py-1.5 text-xs font-medium cursor-pointer"
                   style={{
-                    backgroundColor: stage.mode === m ? 'var(--surface)' : 'transparent',
-                    color: stage.mode === m ? 'var(--text)' : 'var(--text-muted)',
+                    backgroundColor: stage.mode === m ? 'var(--bg-surface)' : 'transparent',
+                    color: stage.mode === m ? 'var(--text-primary)' : 'var(--text-muted)',
+                    boxShadow: stage.mode === m ? '0 1px 2px rgba(30,29,26,0.06)' : 'none',
                   }}
                 >
                   {m === 'login' ? '账号登录' : '注册新账号'}
@@ -257,10 +376,10 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
             </div>
           )}
 
-          <div className="space-y-3">
-            <label className="block space-y-1">
-              <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                用户名
+          <div className="space-y-3.5">
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                主账号名
               </span>
               <input
                 type="text"
@@ -269,18 +388,13 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
                 value={username}
                 onChange={(e) => setUsername(e.target.value)}
                 placeholder="请输入用户名"
-                className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
-                style={{
-                  backgroundColor: 'var(--bg)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text)',
-                }}
+                className="hub-input mono"
               />
             </label>
 
-            <label className="block space-y-1">
-              <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                密码
+            <label className="block space-y-1.5">
+              <span className="block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                登录密码
               </span>
               <input
                 type="password"
@@ -289,46 +403,40 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="至少 8 位密码"
-                className="w-full rounded-xl border px-3 py-2 text-sm outline-none"
-                style={{
-                  backgroundColor: 'var(--bg)',
-                  borderColor: 'var(--border)',
-                  color: 'var(--text)',
-                }}
+                className="hub-input"
               />
             </label>
           </div>
 
           {error && (
             <div
-              className="rounded-xl px-3 py-2 text-xs"
-              style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+              className="rounded-xl border px-3.5 py-2.5 text-xs"
+              style={{ backgroundColor: 'var(--danger-soft)', borderColor: 'var(--danger-border)', color: 'var(--danger)' }}
             >
               {error}
             </div>
           )}
 
-          <button
-            type="submit"
-            disabled={busy}
-            className="flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-medium text-white cursor-pointer disabled:opacity-60"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
+          <button type="submit" disabled={busy} className="hub-btn-primary w-full" style={{ height: '40px', borderRadius: '10px' }}>
             <Lock className="h-4 w-4" />
-            {busy ? '正在验证…' : stage.mode === 'login' ? '继续' : '创建账号并继续'}
+            <span>{busy ? '正在验证…' : stage.mode === 'login' ? '继续并验证身份' : '创建账号并继续'}</span>
           </button>
+
+          <p className="pt-1 text-center text-xs" style={{ color: 'var(--text-muted)' }}>
+            零知识盲转发运行中 · 中继节点不解密也不留存您的工作区明文
+          </p>
         </form>
       )}
 
       {stage.kind === 'mfa_enroll' && (
         <div className="space-y-4">
           <div className="space-y-1">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <h2 className="flex items-center gap-2 text-[17px] font-bold">
               <ShieldCheck className="h-5 w-5" style={{ color: 'var(--accent)' }} />
-              完成安全二次验证绑定
+              <span>完成安全二次验证绑定</span>
             </h2>
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              当前实例要求启用二步验证后才能进入控制台，请绑定手机验证器或生物识别通行密钥。
+            <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+              当前实例要求启用二步验证后才能进入控制台，请绑定生物识别通行密钥或验证器应用。
             </p>
           </div>
 
@@ -336,27 +444,30 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
             <div className="space-y-3">
               {passkeyBrowserReady && (
                 <div
-                  className="space-y-2 rounded-xl border p-3.5"
-                  style={{ borderColor: 'var(--border)', backgroundColor: 'var(--surface-subtle)' }}
+                  className="space-y-2.5 rounded-xl border p-4"
+                  style={{ borderColor: 'var(--border-hairline)', backgroundColor: 'var(--bg-subtle-alt)' }}
                 >
-                  <div className="flex items-center gap-2 text-sm font-medium">
-                    <Fingerprint className="h-4 w-4" style={{ color: 'var(--accent)' }} />
-                    绑定生物识别通行密钥（推荐）
+                  <div className="flex items-center justify-between gap-2 text-[13.5px] font-semibold">
+                    <span className="inline-flex items-center gap-2">
+                      <Fingerprint className="h-4 w-4" style={{ color: 'var(--accent)' }} />
+                      生物识别通行密钥
+                    </span>
+                    <span className="hub-pill hub-pill-online">推荐</span>
                   </div>
                   <input
                     type="text"
                     value={passkeyLabel}
                     onChange={(e) => setPasskeyLabel(e.target.value)}
                     placeholder="设备名称（如 MacBook Touch ID）"
-                    className="w-full rounded-lg border px-2.5 py-1.5 text-xs outline-none"
-                    style={{ backgroundColor: 'var(--surface)', borderColor: 'var(--border)' }}
+                    className="hub-input"
+                    style={{ height: '34px', fontSize: '12.5px' }}
                   />
                   <button
                     type="button"
                     disabled={busy}
-                    onClick={handleEnrollPasskey}
-                    className="w-full rounded-lg py-2 text-xs font-medium text-white cursor-pointer disabled:opacity-60"
-                    style={{ backgroundColor: 'var(--accent)' }}
+                    onClick={() => void handleEnrollPasskey()}
+                    className="hub-btn-primary w-full"
+                    style={{ height: '34px' }}
                   >
                     {busy ? '正在呼起系统验证…' : '添加生物识别通行密钥'}
                   </button>
@@ -366,58 +477,41 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
               <button
                 type="button"
                 disabled={busy}
-                onClick={handleStartTotpEnroll}
-                className="flex w-full items-center justify-center gap-2 rounded-xl border py-2.5 text-sm font-medium cursor-pointer"
-                style={{ borderColor: 'var(--border)', backgroundColor: 'var(--bg)' }}
+                onClick={() => void handleStartTotpEnroll()}
+                className="hub-btn-secondary w-full"
+                style={{ height: '38px' }}
               >
                 <Smartphone className="h-4 w-4" />
-                使用验证器 App 扫码绑定（TOTP）
+                <span>使用验证器应用扫码绑定（TOTP）</span>
               </button>
             </div>
           ) : (
             <form onSubmit={handleConfirmTotpEnroll} className="space-y-4">
-              <div className="flex flex-col items-center gap-3 rounded-xl p-4" style={{ backgroundColor: 'var(--surface-subtle)' }}>
+              <div
+                className="flex flex-col items-center gap-3 rounded-xl border p-4"
+                style={{ backgroundColor: 'var(--bg-subtle-alt)', borderColor: 'var(--border-hairline)' }}
+              >
                 <QrMatrixSvg value={totpSetup.otpauthUri} />
                 <div className="text-center text-xs" style={{ color: 'var(--text-muted)' }}>
                   或手动输入密钥：
-                  <code className="select-text ml-1 font-mono font-semibold" style={{ color: 'var(--text)' }}>
+                  <code className="mono select-text ml-1 font-semibold" style={{ color: 'var(--text-primary)' }}>
                     {totpSetup.secretBase32}
                   </code>
                 </div>
               </div>
 
-              <label className="block space-y-1">
-                <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
+              <div className="space-y-1.5">
+                <span className="block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
                   输入验证器显示的 6 位动态码
                 </span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  autoComplete="one-time-code"
-                  required
-                  value={otpCode}
-                  onChange={(e) => setOtpCode(e.target.value)}
-                  placeholder="000000"
-                  className="w-full rounded-xl border px-3 py-2 text-center font-mono text-base tracking-widest outline-none"
-                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-                />
-              </label>
+                <OtpSixCells value={otpCode} onChange={setOtpCode} disabled={busy} />
+              </div>
 
               <div className="flex gap-2">
-                <button
-                  type="button"
-                  onClick={() => setTotpSetup(null)}
-                  className="rounded-xl border px-3 py-2 text-xs cursor-pointer"
-                  style={{ borderColor: 'var(--border)' }}
-                >
+                <button type="button" onClick={() => setTotpSetup(null)} className="hub-btn-secondary">
                   返回
                 </button>
-                <button
-                  type="submit"
-                  disabled={busy}
-                  className="flex-1 rounded-xl py-2 text-sm font-medium text-white cursor-pointer disabled:opacity-60"
-                  style={{ backgroundColor: 'var(--accent)' }}
-                >
+                <button type="submit" disabled={busy || otpCode.length < 6} className="hub-btn-primary flex-1">
                   {busy ? '正在确认…' : '确认启用'}
                 </button>
               </div>
@@ -426,8 +520,8 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
 
           {error && (
             <div
-              className="rounded-xl px-3 py-2 text-xs"
-              style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+              className="rounded-xl border px-3.5 py-2.5 text-xs"
+              style={{ backgroundColor: 'var(--danger-soft)', borderColor: 'var(--danger-border)', color: 'var(--danger)' }}
             >
               {error}
             </div>
@@ -438,13 +532,20 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
       {stage.kind === 'mfa_verify' && (
         <div className="space-y-4">
           <div className="space-y-1">
-            <h2 className="text-lg font-semibold">二步身份核验</h2>
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              请选择一种已绑定的方式完成本次管理员登录验证。
+            <h2 className="text-[18px] font-bold">二步身份核验</h2>
+            <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+              请选择一种已绑定的验证方式完成本次管理员登录。
             </p>
           </div>
 
-          <div className="flex flex-wrap gap-1.5">
+          <div
+            className="grid gap-1 rounded-xl border p-1"
+            style={{
+              gridTemplateColumns: `repeat(${(stage.methods.includes('MFA_METHOD_PASSKEY') && passkeyBrowserReady ? 1 : 0) + (stage.methods.includes('MFA_METHOD_TOTP') ? 1 : 0) + 1}, minmax(0, 1fr))`,
+              backgroundColor: 'var(--bg-subtle)',
+              borderColor: 'var(--border-hairline)',
+            }}
+          >
             {stage.methods.includes('MFA_METHOD_PASSKEY') && passkeyBrowserReady && (
               <button
                 type="button"
@@ -452,10 +553,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
                   setError('');
                   setVerifyTab('passkey');
                 }}
-                className="rounded-lg border px-2.5 py-1 text-xs cursor-pointer"
+                className="rounded-lg py-1.5 text-xs font-medium cursor-pointer"
                 style={{
-                  borderColor: verifyTab === 'passkey' ? 'var(--accent)' : 'var(--border)',
-                  backgroundColor: verifyTab === 'passkey' ? 'var(--accent-soft)' : 'transparent',
+                  backgroundColor: verifyTab === 'passkey' ? 'var(--bg-surface)' : 'transparent',
+                  color: verifyTab === 'passkey' ? 'var(--text-primary)' : 'var(--text-muted)',
+                  boxShadow: verifyTab === 'passkey' ? '0 1px 2px rgba(30,29,26,0.06)' : 'none',
                 }}
               >
                 通行密钥
@@ -468,13 +570,14 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
                   setError('');
                   setVerifyTab('totp');
                 }}
-                className="rounded-lg border px-2.5 py-1 text-xs cursor-pointer"
+                className="rounded-lg py-1.5 text-xs font-medium cursor-pointer"
                 style={{
-                  borderColor: verifyTab === 'totp' ? 'var(--accent)' : 'var(--border)',
-                  backgroundColor: verifyTab === 'totp' ? 'var(--accent-soft)' : 'transparent',
+                  backgroundColor: verifyTab === 'totp' ? 'var(--bg-surface)' : 'transparent',
+                  color: verifyTab === 'totp' ? 'var(--text-primary)' : 'var(--text-muted)',
+                  boxShadow: verifyTab === 'totp' ? '0 1px 2px rgba(30,29,26,0.06)' : 'none',
                 }}
               >
-                验证器动态码
+                6 位动态码
               </button>
             )}
             <button
@@ -483,10 +586,11 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
                 setError('');
                 setVerifyTab('recovery');
               }}
-              className="rounded-lg border px-2.5 py-1 text-xs cursor-pointer"
+              className="rounded-lg py-1.5 text-xs font-medium cursor-pointer"
               style={{
-                borderColor: verifyTab === 'recovery' ? 'var(--accent)' : 'var(--border)',
-                backgroundColor: verifyTab === 'recovery' ? 'var(--accent-soft)' : 'transparent',
+                backgroundColor: verifyTab === 'recovery' ? 'var(--bg-surface)' : 'transparent',
+                color: verifyTab === 'recovery' ? 'var(--text-primary)' : 'var(--text-muted)',
+                boxShadow: verifyTab === 'recovery' ? '0 1px 2px rgba(30,29,26,0.06)' : 'none',
               }}
             >
               备用恢复码
@@ -495,50 +599,69 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
 
           {verifyTab === 'passkey' ? (
             <div className="space-y-3">
+              <div
+                className="flex items-center justify-between gap-3 rounded-xl border px-3.5 py-3"
+                style={{ backgroundColor: 'var(--bg-subtle-alt)', borderColor: 'var(--border-hairline)' }}
+              >
+                <div>
+                  <div className="text-[13px] font-semibold">生物识别或硬件安全钥匙</div>
+                  <div className="text-xs" style={{ color: 'var(--text-muted)' }}>
+                    点击下方按钮后将唤醒本机通行密钥验证
+                  </div>
+                </div>
+                <Fingerprint className="h-5 w-5 shrink-0" style={{ color: 'var(--accent)' }} />
+              </div>
               <button
                 type="button"
                 disabled={busy}
-                onClick={handlePasskeyVerify}
-                className="flex w-full items-center justify-center gap-2 rounded-xl py-2.5 text-sm font-medium text-white cursor-pointer disabled:opacity-60"
-                style={{ backgroundColor: 'var(--accent)' }}
+                onClick={() => void handlePasskeyVerify()}
+                className="hub-btn-primary w-full"
+                style={{ height: '40px', borderRadius: '10px' }}
               >
                 <Fingerprint className="h-4 w-4" />
-                {busy ? '等待设备验证…' : '使用生物识别通行密钥登录'}
+                <span>{busy ? '等待设备验证…' : '使用通行密钥验证并进入'}</span>
               </button>
             </div>
           ) : (
-            <form onSubmit={handleVerifySubmit} className="space-y-3">
-              <label className="block space-y-1">
-                <span className="text-xs font-medium" style={{ color: 'var(--text-muted)' }}>
-                  {verifyTab === 'totp' ? '输入 6 位验证器动态码' : '输入 8 位一次性备用恢复码'}
-                </span>
-                <input
-                  type="text"
-                  required
-                  value={verifyTab === 'totp' ? otpCode : recoveryInput}
-                  onChange={(e) =>
-                    verifyTab === 'totp' ? setOtpCode(e.target.value) : setRecoveryInput(e.target.value)
-                  }
-                  placeholder={verifyTab === 'totp' ? '000000' : 'XXXX-XXXX'}
-                  className="w-full rounded-xl border px-3 py-2 text-center font-mono text-base tracking-widest outline-none"
-                  style={{ backgroundColor: 'var(--bg)', borderColor: 'var(--border)' }}
-                />
-              </label>
+            <form onSubmit={handleVerifySubmit} className="space-y-4">
+              {verifyTab === 'totp' ? (
+                <div className="space-y-1.5">
+                  <span className="block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    输入 6 位验证器动态码
+                  </span>
+                  <OtpSixCells value={otpCode} onChange={setOtpCode} disabled={busy} />
+                </div>
+              ) : (
+                <label className="block space-y-1.5">
+                  <span className="block text-xs font-medium" style={{ color: 'var(--text-secondary)' }}>
+                    输入一次性备用恢复码
+                  </span>
+                  <input
+                    type="text"
+                    required
+                    value={recoveryInput}
+                    onChange={(e) => setRecoveryInput(e.target.value)}
+                    placeholder="例如：XXXX-XXXX"
+                    className="hub-input mono text-center tracking-widest"
+                  />
+                </label>
+              )}
+
               <button
                 type="submit"
-                disabled={busy}
-                className="w-full rounded-xl py-2.5 text-sm font-medium text-white cursor-pointer disabled:opacity-60"
-                style={{ backgroundColor: 'var(--accent)' }}
+                disabled={busy || (verifyTab === 'totp' && otpCode.length < 6)}
+                className="hub-btn-primary w-full"
+                style={{ height: '40px', borderRadius: '10px' }}
               >
-                {busy ? '正在核验…' : '验证并进入'}
+                {busy ? '正在核验…' : '验证并进入 VerdorHub'}
               </button>
             </form>
           )}
 
           {error && (
             <div
-              className="rounded-xl px-3 py-2 text-xs"
-              style={{ backgroundColor: 'var(--danger-soft)', color: 'var(--danger)' }}
+              className="rounded-xl border px-3.5 py-2.5 text-xs"
+              style={{ backgroundColor: 'var(--danger-soft)', borderColor: 'var(--danger-border)', color: 'var(--danger)' }}
             >
               {error}
             </div>
@@ -561,32 +684,47 @@ export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated 
       {stage.kind === 'recovery_codes' && (
         <div className="space-y-4">
           <div className="space-y-1">
-            <h2 className="flex items-center gap-2 text-lg font-semibold">
+            <h2 className="flex items-center gap-2 text-[17px] font-bold">
               <KeyRound className="h-5 w-5" style={{ color: 'var(--accent)' }} />
-              请妥善保存一次性备用恢复码
+              <span>请妥善保存一次性备用恢复码</span>
             </h2>
-            <p className="text-sm" style={{ color: 'var(--text-muted)' }}>
-              以下恢复码仅展示这一次。手机或硬件密钥遗失时，每组恢复码可应急登录一次。
+            <p className="text-[13px]" style={{ color: 'var(--text-muted)' }}>
+              以下恢复码仅展示这一次。设备遗失时，每组恢复码可应急解锁登录一次。
             </p>
           </div>
           <div
-            className="select-text grid grid-cols-2 gap-2 rounded-xl border p-3 font-mono text-sm"
-            style={{ backgroundColor: 'var(--surface-subtle)', borderColor: 'var(--border)' }}
+            className="select-text grid grid-cols-2 gap-2 rounded-xl border p-3.5 mono text-[13px]"
+            style={{ backgroundColor: 'var(--bg-subtle-alt)', borderColor: 'var(--border-hairline)' }}
           >
             {stage.codes.map((c) => (
-              <div key={c} className="rounded px-2 py-1 text-center" style={{ backgroundColor: 'var(--surface)' }}>
+              <div
+                key={c}
+                className="rounded-md border px-2 py-1.5 text-center font-semibold"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-hairline)' }}
+              >
                 {c}
               </div>
             ))}
           </div>
-          <button
-            type="button"
-            onClick={() => onAuthenticated(stage.tokens)}
-            className="w-full rounded-xl py-2.5 text-sm font-medium text-white cursor-pointer"
-            style={{ backgroundColor: 'var(--accent)' }}
-          >
-            我已妥善保存，进入控制台
-          </button>
+          <div className="flex gap-2">
+            <button
+              type="button"
+              onClick={() => void handleCopyRecoveryCodes(stage.codes)}
+              className="hub-btn-secondary"
+              style={{ height: '38px' }}
+            >
+              {copiedRecovery ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+              <span>{copiedRecovery ? '已全部复制' : '复制全部'}</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => onAuthenticated(stage.tokens)}
+              className="hub-btn-primary flex-1"
+              style={{ height: '38px' }}
+            >
+              我已妥善保存，进入控制台
+            </button>
+          </div>
         </div>
       )}
     </div>

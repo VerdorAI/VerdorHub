@@ -1,3 +1,13 @@
+/**
+ * `[Web]` 检测到 URL `#vhubn_*` 一次性节点配对片段时展示的安全引导横幅。
+ *
+ * @remarks
+ * 依据 `design/0033 §一`，地址栏中的 `#vhubn_...` 在入口初始化时即已被 `history.replaceState` 抹除，
+ * 本横幅仅基于内存中的 `pairingCode` 提供一键复制与脱敏前缀核对，防止密钥滞留浏览器历史记录。
+ *
+ * @packageDocumentation
+ */
+
 import React from 'react';
 import { Check, Copy, Link2, X } from 'lucide-react';
 
@@ -6,8 +16,10 @@ import { Check, Copy, Link2, X } from 'lucide-react';
 // ==============================
 
 interface PairingHashBannerProps {
-  pairingCode: string;  // 已从 URL Fragment 提取进内存的 vhubn_* 临时配对码
-  onDismiss: () => void; // 关闭横幅回调
+  /** 已从 URL Fragment 提取进内存的 `vhubn_*` 临时配对码。 */
+  pairingCode: string;
+  /** 关闭横幅回调。 */
+  onDismiss: () => void;
 }
 
 // ==============================
@@ -15,11 +27,7 @@ interface PairingHashBannerProps {
 // ==============================
 
 /**
- * 检测到 URL `#vhubn_*` 片段时展示的引导横幅组件。
- *
- * @remarks
- * 依据 `design/0033 §一`，地址栏中的 `#vhubn_...` 在入口初始化时即已被抹除，
- * 本横幅仅基于内存中的 `pairingCode` 提供一键重新复制与脱敏前缀展示，提示用户粘贴至宿主机桌面端或 CLI 兑换长期 `vhub_` 令牌。
+ * 接线台风格的一次性节点配对链接提示横幅。
  */
 export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCode, onDismiss }) => {
   const [copied, setCopied] = React.useState(false);
@@ -31,40 +39,48 @@ export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCod
       setCopied(true);
       setTimeout(() => setCopied(false), 1800);
     } catch {
-      // Fallback ignored.
+      // Clipboard fallback ignored.
     }
   };
 
   return (
     <div
-      className="mb-6 rounded-xl border p-4"
+      className="mb-5 rounded-xl border px-4 py-3.5"
       style={{
-        backgroundColor: 'var(--accent-soft)',
-        borderColor: 'var(--accent)',
+        backgroundColor: 'var(--amber-soft)',
+        borderColor: 'var(--amber-border)',
       }}
     >
       <div className="flex items-start justify-between gap-3">
         <div className="flex items-start gap-3">
-          <Link2 className="mt-0.5 h-5 w-5 shrink-0" style={{ color: 'var(--accent)' }} />
-          <div className="space-y-1.5 text-sm">
-            <p className="font-medium">检测到守护节点一次性接入链接</p>
-            <p style={{ color: 'var(--text-muted)' }}>
-              此链接用于让目标宿主机上的 <strong>幽篁桌面端</strong> 或终端 <code>verdor-cli hub pair</code>{' '}
-              兑换唯一的长期 <code>vhub_</code> 节点令牌，密钥仅保留在当前浏览器内存中并已从地址栏抹除。
+          <div
+            className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg"
+            style={{ backgroundColor: 'var(--bg-surface)', color: 'var(--amber)', border: '1px solid var(--amber-border)' }}
+          >
+            <Link2 className="h-4 w-4" />
+          </div>
+          <div className="space-y-1.5 text-[13px]">
+            <div className="flex flex-wrap items-center gap-2">
+              <span className="font-semibold" style={{ color: 'var(--text-primary)' }}>
+                检测到守护节点一次性配对链接
+              </span>
+              <span className="hub-index-code">已从地址栏抹除</span>
+            </div>
+            <p className="text-xs leading-relaxed" style={{ color: 'var(--text-secondary)' }}>
+              请将此链接粘贴至宿主机上的 <strong>幽篁桌面端</strong> 或终端{' '}
+              <code className="mono rounded px-1 py-0.5" style={{ backgroundColor: 'var(--bg-surface)' }}>
+                verdor-cli hub pair
+              </code>{' '}
+              兑换唯一的长期 <code className="mono">vhub_</code> 节点令牌。临时码仅驻留于当前标签页内存中。
             </p>
-            <div className="mt-2 flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={handleCopy}
-                className="inline-flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-xs font-medium text-white cursor-pointer"
-                style={{ backgroundColor: 'var(--accent)' }}
-              >
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <button type="button" onClick={() => void handleCopy()} className="hub-btn-primary" style={{ height: '30px', fontSize: '12px' }}>
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                {copied ? '已复制完整配对链接' : '重新复制完整配对链接'}
+                <span>{copied ? '已复制完整配对链接' : '重新复制完整配对链接'}</span>
               </button>
               <code
-                className="select-text rounded-md px-2.5 py-1 text-xs"
-                style={{ backgroundColor: 'var(--surface)', color: 'var(--text-muted)' }}
+                className="mono select-text rounded-md border px-2.5 py-1 text-xs"
+                style={{ backgroundColor: 'var(--bg-surface)', borderColor: 'var(--border-hairline)', color: 'var(--text-muted)' }}
               >
                 {pairingCode.slice(0, 14)}••••
               </code>
@@ -75,8 +91,8 @@ export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCod
           type="button"
           onClick={onDismiss}
           aria-label="关闭提示"
-          className="rounded-lg p-1 cursor-pointer hover:opacity-75"
-          style={{ color: 'var(--text-muted)' }}
+          className="hub-btn-ghost"
+          style={{ height: '28px', width: '28px', padding: 0 }}
         >
           <X className="h-4 w-4" />
         </button>
