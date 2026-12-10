@@ -17,14 +17,14 @@ import (
 // 导出控制枢纽配置与接口断言
 // ==============================
 
-// DaemonControlHub 默认运行参数常量。
+// DaemonControlHub 默认运行参数常量（依据 design/0004 §三.4 与 §四.4 锁定）。
 const (
-	DefaultRegisterTimeout   = 10 * time.Second
-	DefaultControlReadWindow = 60 * time.Second
+	DefaultRegisterTimeout   = 10 * time.Second // 首包 register_control 最大等待窗口
+	DefaultControlReadWindow = 60 * time.Second // 控制通道最大静默读超时
 
-	controlSendQueueSize = 32
-	controlWriteTimeout  = 10 * time.Second
-	revokeWriteTimeout   = 2 * time.Second
+	controlSendQueueSize = 32               // 单条控制连接出站缓冲队列容量
+	controlWriteTimeout  = 10 * time.Second // 单帧出站写入超时
+	revokeWriteTimeout   = 2 * time.Second  // 断连前发送 revoke_notice 的最长等待时间
 )
 
 // 编译期接口一致性断言，确保 DaemonControlHub 同时满足在线查询、吊销通知与票据调度三项契约。
@@ -44,31 +44,31 @@ type ControlHubConfig struct {
 	Logger            *slog.Logger             // 结构化日志器（为空时回落至 slog.Default）
 }
 
-// DaemonControlHub 维护全站在线 Daemon 的常驻 WebSocket 控制连接与 conn_gen 代际围栏，
-// 并协调中继票据下发与令牌/节点级联踢下线。
+// DaemonControlHub 维护全站在线 Daemon 的常驻 WebSocket 控制连接与 conn_gen 代际围栏
+// （依据 design/0004 §四.1），并协调中继票据下发与令牌/节点级联踢下线。
 type DaemonControlHub struct {
-	nodeRepo          contracts.NodeRepository
-	broker            *TicketBroker
-	registerTimeout   time.Duration
-	heartbeatInterval time.Duration
-	readTimeout       time.Duration
-	logger            *slog.Logger
+	nodeRepo          contracts.NodeRepository // 节点目录持久化仓储
+	broker            *TicketBroker            // 一次性票据与活跃隧道代理
+	registerTimeout   time.Duration            // 首包注册超时
+	heartbeatInterval time.Duration            // 心跳保活周期
+	readTimeout       time.Duration            // 静默读超时
+	logger            *slog.Logger             // 结构化日志器
 
-	nextGen atomic.Uint64
+	nextGen atomic.Uint64 // 全局单调递增的 conn_gen 分配器
 
-	mu        sync.RWMutex
-	closed    bool
-	nodes     map[contracts.NodeKey]*daemonControlConn
-	pending   map[string]map[*pendingControlConn]struct{}
-	closeOnce sync.Once
-	activeWG  sync.WaitGroup
+	mu        sync.RWMutex                                // 保护 closed、nodes 与 pending 索引表
+	closed    bool                                        // 标识控制枢纽是否已进入关闭态
+	nodes     map[contracts.NodeKey]*daemonControlConn    // 按 (user_id, daemon_id) 索引的当前活跃连接
+	pending   map[string]map[*pendingControlConn]struct{} // 按 tokenID 索引的注册窗口待决连接（防 TOCTOU）
+	closeOnce sync.Once                                   // 确保 Close 仅执行一次
+	activeWG  sync.WaitGroup                              // 跟踪所有在途控制连接协程以保障零泄漏退出
 }
 
 type pendingControlConn struct {
-	tokenID string
-	conn    *websocket.Conn
-	cancel  context.CancelFunc
-	revoked atomic.Bool
+	tokenID string             // 本连接认证使用的 Relay 中心令牌 ID
+	conn    *websocket.Conn    // 尚在等待首包的 WebSocket 连接
+	cancel  context.CancelFunc // 注册等待上下文取消函数
+	revoked atomic.Bool        // 标记在首包注册窗口内是否已收到吊销指令
 }
 
 // NewDaemonControlHub 创建在线 Daemon 控制枢纽实例。
@@ -98,7 +98,7 @@ func NewDaemonControlHub(cfg ControlHubConfig) *DaemonControlHub {
 	}
 }
 
-// ServeControlConn 接管一条已完成 Relay 中心令牌认证的 Daemon 控制 WebSocket 连接，
+// ServeControlConn 接管一条已完成 Relay 中心令牌认证的 Daemon 控制 WebSocket 连接（依据 design/0004 §三.4 与 §四.1），
 // 依次执行首包注册校验、节点元数据落库、conn_gen 覆盖上线、心跳保活与围栏退出清理。
 func (h *DaemonControlHub) ServeControlConn(ctx context.Context, conn *websocket.Conn, token *contracts.RelayToken) error {
 	if conn == nil || token == nil || token.UserID == "" || token.ID == "" {

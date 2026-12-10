@@ -42,16 +42,17 @@ func ClaimsFromContext(ctx context.Context) (*contracts.AuthClaims, bool) {
 
 // InterceptorConfig 聚合鉴权校验器、OAuth2 授权核验器、节点长期令牌校验器与限流器依赖。
 type InterceptorConfig struct {
-	Signer        contracts.TokenSigner
-	OAuthVerifier contracts.OAuthGrantVerifier
-	RelayVerifier contracts.RelayTokenVerifier
-	Users         contracts.UserRepository
-	LoginLimiter  *KeyedLimiter
-	MfaLimiter    *KeyedLimiter
-	RelayLimiter  *KeyedLimiter
+	Signer        contracts.TokenSigner        // HS256 JWT 签发与校验器
+	OAuthVerifier contracts.OAuthGrantVerifier // OAuth2 控制端授权活跃态核验器
+	RelayVerifier contracts.RelayTokenVerifier // 长期 vhub_ 节点令牌核验器
+	Users         contracts.UserRepository     // 账号状态查询仓储
+	LoginLimiter  *KeyedLimiter                // 按源 IP 的登录/注册/配对兑换限流器
+	MfaLimiter    *KeyedLimiter                // 按 IP + user_id 双维度的 MFA 防爆破限流器
+	RelayLimiter  *KeyedLimiter                // 按 user_id 的 OpenRelaySession 票据防洪泛限流器
 }
 
-// NewAuthAndRateLimitInterceptor 创建统一处理公开路由放行、IP 限流、JWT/vhub_ 验签、四态 scope 硬隔离与账号频控的 Connect 拦截器。
+// NewAuthAndRateLimitInterceptor 创建统一处理公开路由放行、IP 限流、JWT/vhub_ 验签、
+// 四态 scope 硬隔离与账号频控的 Connect 拦截器（依据 design/0033 §三.2 权限收口矩阵）。
 func NewAuthAndRateLimitInterceptor(cfg InterceptorConfig) connect.UnaryInterceptorFunc {
 	return func(next connect.UnaryFunc) connect.UnaryFunc {
 		return func(ctx context.Context, req connect.AnyRequest) (connect.AnyResponse, error) {

@@ -14,6 +14,7 @@ import (
 // ==============================
 
 // 固定协议路径、令牌前缀与密码学长度常量。
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// RelayTokenPrefix 锁定 Relay 中心令牌明文前缀（符合 spec/0004 品牌标识规范）。
 	RelayTokenPrefix = "vhub_"
@@ -38,6 +39,7 @@ const (
 // RegistrationMode 描述 Hub 实例的账号注册开放模式。
 type RegistrationMode string
 
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// RegistrationModeClosedSingleOwner 仅允许部署者初始化唯一主账号，关闭公开注册（默认推荐）。
 	RegistrationModeClosedSingleOwner RegistrationMode = "closed_single_owner"
@@ -53,6 +55,7 @@ func (m RegistrationMode) Valid() bool {
 // UserRole 表示账号在 Hub 内的角色定位。
 type UserRole string
 
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// UserRoleOwner 表示部署者主账号角色。
 	UserRoleOwner UserRole = "owner"
@@ -60,9 +63,10 @@ const (
 	UserRoleUser UserRole = "user"
 )
 
-// TokenScope 描述 JWT 令牌的作用域级别，用于服务端拦截器实施权限硬隔离。
+// TokenScope 描述 JWT 令牌的作用域级别，用于服务端拦截器依据 design/0033 §三.2 实施权限硬隔离。
 type TokenScope string
 
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// TokenScopeFull 表示已完成全部认证（含必要 MFA）的正式管理与业务会话令牌。
 	TokenScopeFull TokenScope = "full"
@@ -82,6 +86,7 @@ func (s TokenScope) Valid() bool {
 // MfaPolicy 描述 Hub 实例的二次验证强制策略。
 type MfaPolicy string
 
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// MfaPolicyOptional 表示允许未绑定 MFA 的账号仅凭密码登录（已绑定者仍执行二步验证）。
 	MfaPolicyOptional MfaPolicy = "optional"
@@ -92,6 +97,7 @@ const (
 // MfaMethod 描述账号支持或可用于当前步骤的二次验证方式。
 type MfaMethod string
 
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// MfaMethodTotp 表示基于 RFC 6238 的 6 位动态验证码。
 	MfaMethodTotp MfaMethod = "totp"
@@ -104,6 +110,7 @@ const (
 // RevokeReason 表示 Hub 主动断开 Daemon 控制连接的原因码。
 type RevokeReason string
 
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// RevokeReasonTokenRevoked 表示该控制连接所使用的 Relay 中心令牌已被吊销。
 	RevokeReasonTokenRevoked RevokeReason = "token_revoked"
@@ -116,6 +123,7 @@ const (
 // RelaySide 区分 1:1 盲转发会话的两端角色。
 type RelaySide string
 
+// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// RelaySideClient 表示发起远控接入的客户端一侧。
 	RelaySideClient RelaySide = "client"
@@ -439,7 +447,7 @@ func ValidatePubKey(pub []byte) error {
 	return nil
 }
 
-// FormatPubKeyFingerprint 计算 32 字节公钥的 8 位大写短指纹（格式 "XXXX-XXXX"，取 SHA-256 前 4 字节）。
+// FormatPubKeyFingerprint 计算 32 字节公钥的 8 位大写短指纹（格式 "XXXX-XXXX"，取 SHA-256 前 4 字节，依据 design/0004 §二.4）。
 // 若公钥为空则返回空字符串。
 func FormatPubKeyFingerprint(pub []byte) string {
 	if len(pub) == 0 {
@@ -450,8 +458,10 @@ func FormatPubKeyFingerprint(pub []byte) string {
 	return encoded[:4] + "-" + encoded[4:]
 }
 
-// GenerateRelayToken 生成高熵唯一长期 Daemon 节点令牌（vhub_ 前缀），返回明文、13 字符脱敏前缀与 SHA-256 哈希。
+// GenerateRelayToken 生成高熵唯一长期 Daemon 节点令牌（vhub_ 前缀，依据 design/0004 §二.3 与 spec/0004），
+// 返回完整明文、13 字符脱敏前缀与 SHA-256 十六进制哈希。
 func GenerateRelayToken() (plaintext, prefix, hash string, err error) {
+	// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 	const (
 		randomBytes      = 32
 		prefixDisplayLen = 13 // "vhub_" (5) + 8 字符

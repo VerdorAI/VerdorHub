@@ -18,7 +18,7 @@ import (
 // 导出 Argon2id 参数基线与密码哈希函数
 // ==============================
 
-// Argon2id 密码哈希参数与口令长度边界常量。
+// Argon2id 密码哈希参数与口令长度边界常量（依据 design/0004 §二.3 与 spec/0014 锁定）。
 const (
 	Argon2Memory     uint32 = 64 * 1024 // 64 MiB（65536 KiB）
 	Argon2Time       uint32 = 3         // 迭代次数

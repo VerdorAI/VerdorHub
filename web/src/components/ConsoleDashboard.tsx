@@ -28,18 +28,22 @@ import {
 } from '../api/hub';
 import { QrMatrixSvg } from './QrMatrixSvg';
 
+// ==============================
+// 私有类型与展示格式化助手
+// ==============================
+
 interface ConsoleDashboardProps {
-  policy: ServerPolicy;
-  user: UserProfile;
-  onLogout: () => void;
+  policy: ServerPolicy; // 实例策略摘要（含 Passkey RP 配置开关）
+  user: UserProfile;    // 当前已登录账号信息
+  onLogout: () => void; // 退出登录并清理本地令牌回调
 }
 
 type TabKey = 'nodes' | 'oauth' | 'security';
 
 interface FreshPairingContext {
-  label: string;
-  mode: 'create' | 'reissue' | 'rotate';
-  revokedOldTokenPrefix?: string;
+  label: string;                  // 目标节点备注名
+  mode: 'create' | 'reissue' | 'rotate'; // 生成模式：新建 / 重签 / 轮换
+  revokedOldTokenPrefix?: string; // 若先吊销了孤立旧令牌则记录其脱敏前缀
 }
 
 function formatTime(msRaw: string | number): string {
@@ -63,6 +67,20 @@ function formatOAuthClientLabel(clientId: string): string {
   }
 }
 
+// ==============================
+// 导出 Hub 管理控制台三页签组件
+// ==============================
+
+/**
+ * VerdorHub 主管理控制台，提供「节点与接入」「已授权控制端 (OAuth2)」与「账号与二步验证」三页签治理。
+ *
+ * @remarks
+ * 依据 `design/0004` 与 `design/0033` 约束：
+ * - `nodes`：签发一次性 `https://<hub-host>#vhubn_...` 临时配对链接（兑换为唯一长期 `vhub_` 令牌）、
+ *   展示融合在线节点与 8 位短指纹 `XXXX-XXXX`、支持平滑轮换/解绑与令牌即时吊销；
+ * - `oauth`：管理经 OAuth2 PKCE 授权的纯控制端/移动端设备会话并支持一键吊销；
+ * - `security`：管理 TOTP、Passkey、10 组一次性恢复码重置与账号改密。
+ */
 export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({ policy, user, onLogout }) => {
   const [tab, setTab] = React.useState<TabKey>('nodes');
   const [loading, setLoading] = React.useState(false);

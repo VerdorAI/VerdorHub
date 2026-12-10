@@ -22,7 +22,7 @@ import (
 // 导出认证业务服务与配置结构体
 // ==============================
 
-// 用户名与刷新令牌格式常量。
+// 用户名与刷新令牌格式常量（依据 design/0004 §二.3 锁定）。
 const (
 	MinUsernameLen         = 3  // 用户名最小长度
 	MaxUsernameLen         = 64 // 用户名最大长度
@@ -37,43 +37,43 @@ var (
 
 // ServiceConfig 描述构造认证与 MFA 业务服务 [Service] 所需的全部依赖与策略参数。
 type ServiceConfig struct {
-	Users            contracts.UserRepository           // 账号持久化仓储
-	RefreshTokens    contracts.RefreshTokenRepository   // 刷新令牌持久化仓储
-	MFA              contracts.MfaRepository            // MFA 因子与恢复码持久化仓储
-	DaemonPairing    contracts.DaemonPairingRepository  // 守护端临时配对码持久化仓储
-	OAuth            contracts.OAuthRepository          // Hub 自建 OAuth2 + PKCE 持久化仓储
-	Signer           contracts.TokenSigner            // JWT 签发与校验器
-	TOTPCipher       *TOTPCipher                      // TOTP 种子 AES-256-GCM 加密器
-	Passkey          *PasskeyProvider                 // 可选 WebAuthn Passkey 提供器
-	RegistrationMode contracts.RegistrationMode       // 实例注册策略（默认 closed_single_owner）
-	MfaRequired      bool                             // 是否强制开启二次验证
-	RefreshTokenTTL  time.Duration                    // Refresh Token 绝对有效期（默认 30 天）
-	MfaVerifyTTL     time.Duration                    // mfa_verify 临时票据有效期（默认 5 分钟）
-	MfaEnrollTTL     time.Duration                    // mfa_enroll 临时票据有效期（默认 10 分钟）
-	TOTPIssuer       string                           // TOTP 二维码发行方名称（默认 VerdorHub）
-	HubVersion       string                           // Hub 实例版本号
-	Now              func() time.Time                 // 可选时钟函数（默认 time.Now）
+	Users            contracts.UserRepository          // 账号持久化仓储
+	RefreshTokens    contracts.RefreshTokenRepository  // 刷新令牌持久化仓储
+	MFA              contracts.MfaRepository           // MFA 因子与恢复码持久化仓储
+	DaemonPairing    contracts.DaemonPairingRepository // 守护端临时配对码持久化仓储
+	OAuth            contracts.OAuthRepository         // Hub 自建 OAuth2 + PKCE 持久化仓储
+	Signer           contracts.TokenSigner             // JWT 签发与校验器
+	TOTPCipher       *TOTPCipher                       // TOTP 种子 AES-256-GCM 加密器
+	Passkey          *PasskeyProvider                  // 可选 WebAuthn Passkey 提供器
+	RegistrationMode contracts.RegistrationMode        // 实例注册策略（默认 closed_single_owner）
+	MfaRequired      bool                              // 是否强制开启二次验证
+	RefreshTokenTTL  time.Duration                     // Refresh Token 绝对有效期（默认 30 天）
+	MfaVerifyTTL     time.Duration                     // mfa_verify 临时票据有效期（默认 5 分钟）
+	MfaEnrollTTL     time.Duration                     // mfa_enroll 临时票据有效期（默认 10 分钟）
+	TOTPIssuer       string                            // TOTP 二维码发行方名称（默认 VerdorHub）
+	HubVersion       string                            // Hub 实例版本号
+	Now              func() time.Time                  // 可选时钟函数（默认 time.Now）
 }
 
 // Service 实现账号策略查询、初始化主账号、注册、登录（含 MFA 状态机）、刷新令牌轮换、登出、改密、MFA 与客户端配对业务。
 type Service struct {
-	users            contracts.UserRepository
-	refreshTokens    contracts.RefreshTokenRepository
-	mfa              contracts.MfaRepository
-	daemonPairing    contracts.DaemonPairingRepository
-	oauth            contracts.OAuthRepository
-	signer           contracts.TokenSigner
-	totpCipher       *TOTPCipher
-	passkey          *PasskeyProvider
-	registrationMode contracts.RegistrationMode
-	mfaRequired      bool
-	refreshTokenTTL  time.Duration
-	mfaVerifyTTL     time.Duration
-	mfaEnrollTTL     time.Duration
-	totpIssuer       string
-	hubVersion       string
-	now              func() time.Time
-	initMu           sync.Mutex
+	users            contracts.UserRepository          // 账号持久化仓储
+	refreshTokens    contracts.RefreshTokenRepository  // 刷新令牌持久化仓储
+	mfa              contracts.MfaRepository           // MFA 因子与恢复码持久化仓储
+	daemonPairing    contracts.DaemonPairingRepository // 守护端临时配对码持久化仓储
+	oauth            contracts.OAuthRepository         // OAuth2 PKCE 授权与控制端设备仓储
+	signer           contracts.TokenSigner             // JWT 签发与作废状态跟踪器
+	totpCipher       *TOTPCipher                       // TOTP 种子 AES-256-GCM 加密器
+	passkey          *PasskeyProvider                  // WebAuthn Passkey 验证提供器
+	registrationMode contracts.RegistrationMode        // 当前实例账号注册策略
+	mfaRequired      bool                              // 是否强制启用二次验证
+	refreshTokenTTL  time.Duration                     // Refresh Token 绝对有效期（full 与 oauth 共用，默认 30 天）
+	mfaVerifyTTL     time.Duration                     // mfa_verify 临时票据有效期
+	mfaEnrollTTL     time.Duration                     // mfa_enroll 临时票据有效期
+	totpIssuer       string                            // TOTP 验证器发行方名称
+	hubVersion       string                            // Hub 实例版本号
+	now              func() time.Time                  // 当前时钟函数
+	initMu           sync.Mutex                        // 保护 InitOwner 唯一主账号初始化的互斥锁
 }
 
 // NewService 根据给定配置构造认证与 MFA 业务服务实例。
@@ -301,9 +301,10 @@ func (s *Service) Login(ctx context.Context, username, password string) (contrac
 	return contracts.LoginResult{Tokens: &pair}, nil
 }
 
-// RefreshToken 执行单次原子刷新令牌轮换并签发新双令牌。
+// RefreshToken 执行单次原子刷新令牌轮换并签发新双令牌（依据 design/0004 §二.3 与 design/0033 §三.2）。
 //
-// 若提交的刷新令牌已被吊销，或在并发轮换时检测到重放竞争，立即吊销整个 family_id 族并返回 [contracts.ErrRefreshTokenReused]。
+// 若提交的刷新令牌已被吊销，或在并发轮换时检测到重放竞争，立即吊销整个 family_id 族并返回 [contracts.ErrRefreshTokenReused]；
+// 若刷新令牌归属 scope=oauth 控制端授权，同步核验 oauth_grant 未被吊销，并以配置的 refreshTokenTTL（默认 30 天）滚动签发。
 func (s *Service) RefreshToken(ctx context.Context, refreshToken string) (contracts.AuthTokenPair, error) {
 	raw := strings.TrimSpace(refreshToken)
 	if !strings.HasPrefix(raw, contracts.RefreshTokenPrefix) || len(raw) <= len(contracts.RefreshTokenPrefix) {

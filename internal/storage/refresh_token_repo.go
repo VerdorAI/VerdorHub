@@ -89,7 +89,7 @@ func (s *DBStore) GetRefreshTokenByHash(ctx context.Context, tokenHash string) (
 	return &token, nil
 }
 
-// RotateRefreshToken 在单事务中原子吊销旧刷新令牌并写入新刷新令牌。
+// RotateRefreshToken 在单事务中原子吊销旧刷新令牌并写入新刷新令牌（依据 design/0004 §二.3 轮换安全策略）。
 //
 // 若旧令牌不存在返回 [contracts.ErrNotFound]；若旧令牌已被吊销或并发更新受影响行数为 0，
 // 则返回 [contracts.ErrRefreshTokenReused]。

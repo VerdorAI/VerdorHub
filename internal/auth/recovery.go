@@ -12,11 +12,11 @@ import (
 // 导出一次性恢复码生成与哈希函数
 // ==============================
 
-// 一次性恢复码数量、分段长度与无混淆字符集常量。
+// 一次性恢复码数量、分段长度与无混淆字符集常量（依据 runbook/0001 §5.2，固定签发 10 组）。
 const (
-	RecoveryCodeCount    = 10
-	recoveryCodeRawLen   = 8
-	recoveryCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" // 32 字符，显式排除 0/O/1/I
+	RecoveryCodeCount    = 10                                 // 每次签发的一次性恢复码组数
+	recoveryCodeRawLen   = 8                                  // 去除短横线后的字符长度（XXXX-XXXX）
+	recoveryCodeAlphabet = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ" // 32 字符无混淆字母表，显式排除 0/O/1/I
 )
 
 // GenerateRecoveryCodes 生成 count 组互不重复的高熵一次性恢复码（格式 XXXX-XXXX）。

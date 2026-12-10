@@ -1,3 +1,16 @@
+/**
+ * `[Web]` VerdorHub 管理控制台与 OAuth2 PKCE 授权前端根路由组件。
+ *
+ * @remarks
+ * 依据 `design/0033` 与 `spec/0008` 承接以下职责：
+ * - 初始化时拉取服务端策略并尝试通过 `sessionStorage` 刷新令牌静默恢复登录态；
+ * - 提取 URL `#vhubn_...` 一次性节点配对片段后立即调用 `history.replaceState` 抹除地址栏，防止密钥残留历史记录；
+ * - 识别 `/oauth/authorize` 路径，在账号登录与强制 MFA 完成后渲染 {@link OAuthConsentCard}；
+ * - 支持随系统、日和浅色与墨竹深色三态主题切换。
+ *
+ * @packageDocumentation
+ */
+
 import React from 'react';
 import { Moon, Shield, Sun } from 'lucide-react';
 import {
@@ -11,6 +24,10 @@ import { AuthScreen } from './components/AuthScreen';
 import { ConsoleDashboard } from './components/ConsoleDashboard';
 import { OAuthConsentCard, parseOAuthAuthorizeParams } from './components/OAuthConsentCard';
 import { PairingHashBanner } from './components/PairingHashBanner';
+
+// ==============================
+// 私有路由与 Hash 片段提取助手
+// ==============================
 
 function extractInitialPairingFragment(): string {
   if (typeof window === 'undefined') return '';
@@ -31,6 +48,17 @@ function isOAuthAuthorizeRoute(): boolean {
   return window.location.pathname.replace(/\/+$/, '') === '/oauth/authorize';
 }
 
+// ==============================
+// 导出根应用组件
+// ==============================
+
+/**
+ * VerdorHub 内嵌管理控制台与 OAuth2 授权根组件。
+ *
+ * @remarks
+ * 按当前会话状态与路由分流渲染引导加载态、连接错误兜底、{@link AuthScreen}、
+ * {@link OAuthConsentCard} 或 {@link ConsoleDashboard}；当检测到 `#vhubn_` 片段时叠加展示 {@link PairingHashBanner}。
+ */
 export const App: React.FC = () => {
   const [policy, setPolicy] = React.useState<ServerPolicy | null>(null);
   const [user, setUser] = React.useState<UserProfile | null>(null);

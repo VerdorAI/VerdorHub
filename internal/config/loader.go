@@ -33,7 +33,8 @@ func DefaultDataDir() (string, error) {
 	return filepath.Join(home, ".verdor", "hub"), nil
 }
 
-// Load 按「命令行选项 > VERDOR_HUB_* 环境变量 > JSON 配置文件 > 安全默认值」顺序加载并校验配置。
+// Load 按「命令行选项 > VERDOR_HUB_* 环境变量 > JSON 配置文件 > 安全默认值」顺序加载并校验配置
+// （参见 design/0004 §二.5 与 runbook/0001 §2.4）。
 // 若显式传入的 ConfigPath 不存在则返回错误；默认路径下的配置文件不存在时静默回退到安全默认值。
 func Load(opts LoadOptions) (*Config, error) {
 	defaultDir, err := DefaultDataDir()

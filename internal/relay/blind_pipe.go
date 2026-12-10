@@ -15,7 +15,7 @@ import (
 // 导出密文探针类型定义
 // ==============================
 
-// TapFunc 是面向集成测试的只读密文分流探针回调。
+// TapFunc 是面向集成测试（如 e2ee_integration_test.go）的只读密文分流探针回调（依据 design/0004 §四.4 密文盲视验证）。
 // 生产环境必须保持 nil；启用后每转发一帧二进制载荷前，探针将收到载荷的独立只读副本。
 type TapFunc func(sessionID string, side contracts.RelaySide, payload []byte)
 

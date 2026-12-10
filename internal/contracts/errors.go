@@ -6,6 +6,7 @@ import "errors"
 // 导出领域哨兵错误定义
 // ==============================
 
+// 领域语义哨兵错误集合（依据 design/0004 与 design/0033 边界，由 transport 层映射为 Connect/gRPC 与 OAuth2 状态码）。
 var (
 	// ErrNotFound 表示请求的账号、令牌、节点或票据不存在。
 	ErrNotFound = errors.New("verdor hub: resource not found")

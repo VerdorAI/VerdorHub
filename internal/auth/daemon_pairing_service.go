@@ -17,16 +17,18 @@ import (
 // 导出 Daemon 唯一令牌临时签发与长期兑换实现
 // ==============================
 
+// 节点临时配对码参数常量（依据 design/0033 §一 与 §二.2）。
 const (
-	defaultDaemonPairingTTLSeconds = 600 // 默认临时配对码有效期 10 分钟
-	maxDaemonPairingTTLSeconds     = 3600
-	daemonPairingCodeRandomBytes   = 32
-	defaultDaemonLabelMaxLen       = 64
+	defaultDaemonPairingTTLSeconds = 600  // 默认临时配对码有效期（10 分钟）
+	maxDaemonPairingTTLSeconds     = 3600 // 允许配置的最大临时配对码有效期（1 小时）
+	daemonPairingCodeRandomBytes   = 32   // vhubn_ 临时码随机熵字节数
+	defaultDaemonLabelMaxLen       = 64   // 节点备注名最大字符数
 )
 
+// 编译期验证 Service 完整实现 contracts.DaemonPairingService 契约。
 var _ contracts.DaemonPairingService = (*Service)(nil)
 
-// CreateDaemonPairingLink 为指定账号创建短期一次性节点临时配对码（格式 vhubn_...，明文仅本次返回一次）。
+// CreateDaemonPairingLink 为指定账号创建短期一次性节点临时配对码（格式 vhubn_...，明文仅本次返回一次，依据 design/0033 §二.2）。
 func (s *Service) CreateDaemonPairingLink(ctx context.Context, userID, label string, ttlSec int64) (contracts.CreatedDaemonPairingLink, error) {
 	if s == nil || s.daemonPairing == nil {
 		return contracts.CreatedDaemonPairingLink{}, fmt.Errorf("%w: daemon pairing repository is not configured", contracts.ErrConfigInvalid)
@@ -95,7 +97,7 @@ func (s *Service) RevokeDaemonPairingLink(ctx context.Context, userID, linkID st
 	return s.daemonPairing.RevokeDaemonPairingCode(ctx, strings.TrimSpace(userID), strings.TrimSpace(linkID), s.now().UTC().UnixMilli())
 }
 
-// ExchangeDaemonPairingKey 原子核销一次性 vhubn_ 临时配对码，生成并返还唯一长期 vhub_ 节点令牌。
+// ExchangeDaemonPairingKey 原子核销一次性 vhubn_ 临时配对码，生成并返还唯一长期 vhub_ 节点令牌（依据 design/0033 §二.2）。
 func (s *Service) ExchangeDaemonPairingKey(
 	ctx context.Context,
 	pairingCode, daemonID, hostname, osArch, label string,
@@ -158,6 +160,10 @@ func (s *Service) ExchangeDaemonPairingKey(
 		Username:   user.Username,
 	}, nil
 }
+
+// ==============================
+// 私有临时配对码生成与展示名清洗助手
+// ==============================
 
 func generateDaemonPairingCode() (plaintext, codeHash, prefix string, err error) {
 	raw := make([]byte, daemonPairingCodeRandomBytes)

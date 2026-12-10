@@ -16,16 +16,16 @@ import (
 // 导出中继 WebSocket HTTP 处理器
 // ==============================
 
-// RelayWSHandlers 承载控制面与双侧盲转发数据面的三个固定 WebSocket 入口。
+// RelayWSHandlers 承载控制面与双侧盲转发数据面的三个固定 WebSocket 入口（依据 design/0004 §三.2 与 spec/0014）。
 type RelayWSHandlers struct {
-	TokenVerifier contracts.RelayTokenVerifier
-	ControlHub    *relay.DaemonControlHub
-	Broker        *relay.TicketBroker
-	Logger        *slog.Logger
+	TokenVerifier contracts.RelayTokenVerifier // 用于校验 Daemon 控制连接 Bearer vhub_* 令牌
+	ControlHub    *relay.DaemonControlHub      // 在线节点控制连接枢纽
+	Broker        *relay.TicketBroker          // 一次性票据核销与 1:1 盲转发代理
+	Logger        *slog.Logger                 // 结构化日志器
 }
 
-// HandleDaemonControl 处理 /bridge/v1/relay/daemon/control 入口。
-// 在 WebSocket Upgrade 前先验证 Authorization: Bearer vhub_* 令牌，非法或已吊销令牌直接返回 HTTP 401/403。
+// HandleDaemonControl 处理 /bridge/v1/relay/daemon/control 入口（依据 design/0004 §三.2）。
+// 在 WebSocket Upgrade 前先验证 Authorization: Bearer vhub_* 令牌，非法或已吊销令牌直接返回 HTTP 401。
 func (h *RelayWSHandlers) HandleDaemonControl(w http.ResponseWriter, r *http.Request) {
 	if h.TokenVerifier == nil || h.ControlHub == nil {
 		http.Error(w, "relay control unavailable", http.StatusServiceUnavailable)

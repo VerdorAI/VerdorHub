@@ -28,9 +28,10 @@ import (
 // 导出运行时选项、句柄与生命周期方法
 // ==============================
 
+// bamboo-base/application/v2 生命周期插件注册键。
 const (
-	pluginKeyHubCore ctxkey.Key = "verdor_hub_core"
-	pluginKeyHubHTTP ctxkey.Key = "verdor_hub_http"
+	pluginKeyHubCore ctxkey.Key = "verdor_hub_core" // 核心资源（ControlHub/TicketBroker/DBStore）清理插件键
+	pluginKeyHubHTTP ctxkey.Key = "verdor_hub_http" // 单端口 HTTP/h2c + WSS 服务工作插件键
 )
 
 // Options 配置 [New] 构造 [Runtime] 时的可选注入项（多用于日志与集成测试夹具）。
@@ -41,25 +42,26 @@ type Options struct {
 
 // Runtime 聚合 VerdorHub 运行期全部模块并由 bamboo-base/application/v2 驱动生命周期。
 type Runtime struct {
-	cfg        *config.Config
-	opts       Options
-	store      *storage.DBStore
-	signer     *auth.JWTSigner
-	authSvc    *auth.Service
-	tokenSvc   *token.Service
-	broker     *relay.TicketBroker
-	controlHub *relay.DaemonControlHub
-	dirSvc     *directory.Service
-	server     *transport.Server
+	cfg        *config.Config          // 已校验归一化的运行时配置
+	opts       Options                 // 运行时可选注入项
+	store      *storage.DBStore        // 双驱动持久化存储实例
+	signer     *auth.JWTSigner         // HS256 JWT 签发与防爆破跟踪器
+	authSvc    *auth.Service           // 账号、MFA、节点配对与 OAuth2 聚合服务
+	tokenSvc   *token.Service          // Relay 中心令牌服务
+	broker     *relay.TicketBroker     // 一次性中继票据与 1:1 盲转发代理
+	controlHub *relay.DaemonControlHub // 在线 Daemon 控制面枢纽
+	dirSvc     *directory.Service      // 节点目录融合服务
+	server     *transport.Server       // 单端口 HTTP/h2c + WSS 传输服务器
 
-	mu         sync.RWMutex
-	baseApp    *application.App
-	listenAddr string
-	readyCh    chan struct{}
-	readyOnce  sync.Once
+	mu         sync.RWMutex     // 保护 baseApp 与 listenAddr 并发访问
+	baseApp    *application.App // bamboo-base/application/v2 生命周期宿主
+	listenAddr string           // 实际绑定成功的 TCP 监听地址
+	readyCh    chan struct{}    // 监听就绪后关闭的通知通道
+	readyOnce  sync.Once        // 确保 readyCh 仅关闭一次
 }
 
-// New 依据配置装配 VerdorHub 全套内部模块（含打开数据库与执行迁移），但不立即监听网络端口。
+// New 依据配置装配 VerdorHub 全套内部模块（含打开数据库与执行迁移），但不立即监听网络端口
+// （依据 design/0004 §二.2 与 design/0033 装配拓扑）。
 // 若配置提供了 VERDOR_HUB_OWNER_USERNAME/PASSWORD 且当前库内尚无账号，自动幂等初始化唯一主账号。
 func New(cfg *config.Config, opts Options) (*Runtime, error) {
 	if cfg == nil {

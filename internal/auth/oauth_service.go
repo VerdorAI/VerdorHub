@@ -22,23 +22,25 @@ import (
 // 导出 Hub 自建 OAuth2 + PKCE (S256) 服务实现
 // ==============================
 
+// 自建 OAuth2 + PKCE (S256) 授权码有效期与校验参数常量（依据 design/0033 §二.3 与 §四.1）。
 const (
-	defaultOAuthCodeTTL    = 120 * time.Second
-	oauthCodeRandomBytes   = 32
-	oauthDefaultScope      = "relay"
-	oauthMinVerifierLength = 43
-	oauthMaxVerifierLength = 128
+	defaultOAuthCodeTTL    = 120 * time.Second // 一次性 OAuth2 授权码有效期（120 秒）
+	oauthCodeRandomBytes   = 32                // vhuba_ 授权码随机熵字节数
+	oauthDefaultScope      = "relay"           // 默认授予的控制端中继作用域
+	oauthMinVerifierLength = 43                // RFC 7636 PKCE code_verifier 最小长度
+	oauthMaxVerifierLength = 128               // RFC 7636 PKCE code_verifier 最大长度
 )
 
+// 编译期接口一致性断言及公开客户端白名单。
 var (
 	_ contracts.OAuthService       = (*Service)(nil)
 	_ contracts.OAuthGrantVerifier = (*Service)(nil)
 
 	allowedOAuthClients = map[string]struct{}{
-		"verdor-desktop": {},
-		"verdor-cli":     {},
-		"verdor-mobile":  {},
-		"verdor-web":     {},
+		"verdor-desktop": {}, // 幽篁桌面端（纯控制模式）
+		"verdor-cli":     {}, // 幽篁命令行终端
+		"verdor-mobile":  {}, // 幽篁移动端
+		"verdor-web":     {}, // 幽篁独立网页控制端
 	}
 )
 
@@ -62,7 +64,11 @@ func (s *Service) ValidateAuthorizeRequest(clientID, redirectURI, codeChallenge,
 	return nil
 }
 
-// IsRedirectURIAllowed 按 RFC 8252 严格校验客户端回调 URI 是否处于受允许的白名单拓扑中。
+// IsRedirectURIAllowed 按 RFC 8252 与 design/0033 §四.1 校验客户端回调 URI 是否处于允许的白名单拓扑中。
+//
+// 当前实现行为：
+//   - verdor://oauth/callback：当前放行 clientID 为 "verdor-desktop" 或 "verdor-mobile"；
+//   - http:// 与 https://：当前均要求路径为 "/oauth/callback" 且主机为回环地址（localhost / 127.0.0.1 / ::1）。
 func (s *Service) IsRedirectURIAllowed(clientID, rawRedirectURI string) bool {
 	cid := strings.TrimSpace(clientID)
 	if _, ok := allowedOAuthClients[cid]; !ok {
@@ -166,7 +172,8 @@ func (s *Service) CreateOAuthAuthorizationCode(
 	}, nil
 }
 
-// ExchangeOAuthAuthorizationCode 核验 PKCE S256 verifier 并原子消费授权码，建 oauth_grants 后签发 scope=oauth 双令牌。
+// ExchangeOAuthAuthorizationCode 核验 PKCE S256 verifier 并原子消费授权码，
+// 创建 oauth_grants 后签发 scope=oauth 双令牌（依据 design/0033 §二.3；Refresh Token 沿用服务配置的 refreshTokenTTL，默认 30 天）。
 func (s *Service) ExchangeOAuthAuthorizationCode(
 	ctx context.Context,
 	clientID, code, redirectURI, codeVerifier, platform string,
@@ -299,6 +306,10 @@ func (s *Service) IsOAuthGrantActive(ctx context.Context, grantID string) (bool,
 	}
 	return grant.RevokedAtMs == 0, nil
 }
+
+// ==============================
+// 私有 OAuth2 校验与展示标签助手
+// ==============================
 
 func defaultOAuthDeviceLabel(clientID string) string {
 	switch strings.TrimSpace(clientID) {

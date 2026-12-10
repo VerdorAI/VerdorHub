@@ -16,7 +16,7 @@ import (
 // 导出 Relay 中心令牌服务与配置结构体
 // ==============================
 
-// Relay 中心令牌格式与活跃时间节流常量。
+// Relay 中心令牌格式与活跃时间节流常量（依据 design/0004 §二.3 与 spec/0004）。
 const (
 	RelayTokenRandomBytes      = 32               // 密码学随机熵字节数（Base64URL Raw 后 43 字符）
 	RelayTokenPrefixDisplayLen = 13               // 脱敏展示前缀长度（"vhub_" + 8 字符）
@@ -37,12 +37,12 @@ type ServiceConfig struct {
 	Now              func() time.Time               // 可选时钟函数（默认 time.Now）
 }
 
-// Service 实现长期节点令牌（vhub_*）的查询、核验与吊销联动业务（签发统一经由 DaemonPairingService 完成）。
+// Service 实现长期节点令牌（vhub_*）的查询、核验与吊销联动业务（签发统一经由 DaemonPairingService 完成，见 design/0033）。
 type Service struct {
-	repo             contracts.RelayTokenRepository
-	notifier         contracts.RelayControlNotifier
-	lastUsedThrottle time.Duration
-	now              func() time.Time
+	repo             contracts.RelayTokenRepository // 令牌持久化仓储
+	notifier         contracts.RelayControlNotifier // 控制面踢下线通知器（离线 CLI 模式可为 nil）
+	lastUsedThrottle time.Duration                  // last_used_at 写库最小间隔
+	now              func() time.Time               // 当前时钟函数
 }
 
 // NewService 根据给定配置构造 Relay 中心令牌服务实例。
@@ -147,7 +147,7 @@ func (s *Service) RevokeRelayTokenByID(ctx context.Context, tokenID string) erro
 }
 
 // ==============================
-// 私有令牌生成与摘要助手
+// 私有令牌摘要助手
 // ==============================
 
 func sha256Hex(raw string) string {

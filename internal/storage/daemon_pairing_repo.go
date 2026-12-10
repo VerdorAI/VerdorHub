@@ -16,6 +16,7 @@ import (
 // 导出节点临时配对仓储实现（vhubn_ -> 长期 vhub_）
 // ==============================
 
+// 编译期验证 DBStore 完整实现 contracts.DaemonPairingRepository 契约。
 var _ contracts.DaemonPairingRepository = (*DBStore)(nil)
 
 // CreateDaemonPairingCode 写入一条新的节点一次性临时配对码脱敏记录。
@@ -120,7 +121,8 @@ func (s *DBStore) RevokeDaemonPairingCode(ctx context.Context, userID, linkID st
 	})
 }
 
-// ConsumeDaemonPairingAndCreateRelayToken 在单事务内原子核销有效节点临时码，同步签发唯一长期 vhub_ 节点令牌存入 relay_tokens。
+// ConsumeDaemonPairingAndCreateRelayToken 在单事务内原子核销有效节点临时码，
+// 同步签发唯一长期 vhub_ 节点令牌存入 relay_tokens（依据 design/0033 §二.2）。
 func (s *DBStore) ConsumeDaemonPairingAndCreateRelayToken(
 	ctx context.Context,
 	codeHash string,

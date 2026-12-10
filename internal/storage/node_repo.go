@@ -29,8 +29,9 @@ func (s *DBStore) UpsertNode(ctx context.Context, node contracts.NodeRecord) err
 	})
 }
 
-// UpsertNodeAndRotateToken 在单事务中写入或更新节点元数据；若同一 (user_id, daemon_id) 此前绑定了不同令牌且
-// 同账号下已无其他节点引用该旧令牌，则在同一事务内原子吊销旧令牌并返回 supersededTokenID。
+// UpsertNodeAndRotateToken 在单事务中写入或更新节点元数据（依据 design/0004 §二.4 与 design/0033）；
+// 若同一 (user_id, daemon_id) 此前绑定了不同令牌且同账号下已无其他节点引用该旧令牌，
+// 则在同一事务内原子吊销旧令牌并返回 supersededTokenID。
 func (s *DBStore) UpsertNodeAndRotateToken(ctx context.Context, node contracts.NodeRecord) (string, error) {
 	pubKey, err := validateAndCopyNodePubKey(node)
 	if err != nil {
@@ -149,7 +150,7 @@ func (s *DBStore) DeleteNode(ctx context.Context, userID, daemonID string) error
 	})
 }
 
-// DeleteNodeAndRevokeToken 在单事务中删除指定账号名下的节点记录；若其关联的 relay_token_id 在同账号下
+// DeleteNodeAndRevokeToken 在单事务中删除指定账号名下的节点记录（依据 design/0033）；若其关联的 relay_token_id 在同账号下
 // 已无其他节点引用，则原子吊销该令牌并返回该令牌 ID，供上层级联切断可能残留或等待注册的控制连接。
 func (s *DBStore) DeleteNodeAndRevokeToken(ctx context.Context, userID, daemonID string, revokedAtMs int64) (string, error) {
 	if revokedAtMs <= 0 {

@@ -2,17 +2,36 @@ import React from 'react';
 import { ArrowUpRight, CheckCircle2, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { hubApi, type UserProfile } from '../api/hub';
 
+// ==============================
+// 导出 OAuth2 授权请求参数与解析入口
+// ==============================
+
+/** 从 `/oauth/authorize` 查询串解析出的 PKCE 授权请求参数。 */
 export interface OAuthAuthorizeParams {
+  /** 响应类型（必须为 `code`）。 */
   responseType: string;
+  /** OAuth2 公开客户端标识（如 `verdor-desktop`、`verdor-cli`、`verdor-mobile`、`verdor-web`）。 */
   clientId: string;
+  /** 客户端回调 URI。 */
   redirectUri: string;
+  /** PKCE S256 Challenge 摘要。 */
   codeChallenge: string;
+  /** PKCE 挑战算法（必须为 `S256`）。 */
   codeChallengeMethod: string;
+  /** 客户端防 CSRF 状态值。 */
   state: string;
+  /** 请求的授权作用域（默认 `relay`）。 */
   scope: string;
+  /** 控制端设备展示名。 */
   deviceName: string;
 }
 
+/**
+ * 解析 `/oauth/authorize` URL 查询字符串并归一化各个字段。
+ *
+ * @param search - `window.location.search` 查询字符串
+ * @returns 归一化后的 {@link OAuthAuthorizeParams} 对象
+ */
 export function parseOAuthAuthorizeParams(search: string): OAuthAuthorizeParams {
   const qs = new URLSearchParams(search);
   return {
@@ -26,6 +45,10 @@ export function parseOAuthAuthorizeParams(search: string): OAuthAuthorizeParams 
     deviceName: (qs.get('device_name') || '').trim(),
   };
 }
+
+// ==============================
+// 私有展示标签与组件属性
+// ==============================
 
 function clientDisplayName(clientId: string): string {
   switch (clientId) {
@@ -43,12 +66,24 @@ function clientDisplayName(clientId: string): string {
 }
 
 interface OAuthConsentCardProps {
-  user: UserProfile;
-  params: OAuthAuthorizeParams;
-  onCancel: () => void;
-  onLogout: () => void;
+  user: UserProfile;             // 当前已登录账号信息
+  params: OAuthAuthorizeParams;  // 解析后的 OAuth2 PKCE 请求参数
+  onCancel: () => void;          // 取消授权并切回管理控制台回调
+  onLogout: () => void;          // 切换账号退出登录回调
 }
 
+// ==============================
+// 导出 OAuth2 PKCE 授权确认卡片组件
+// ==============================
+
+/**
+ * 面向纯控制端与移动端的 OAuth2 Authorization Code + PKCE (`S256`) 授权确认页卡片。
+ *
+ * @remarks
+ * 依据 `design/0033 §二.3` 与 `§四.1` 校验 `response_type=code`、公开客户端白名单与
+ * `code_challenge_method=S256`（完整 `redirect_uri` 白名单由后端 `OAuthService` 二次强制校验），
+ * 用户确认后签发 120 秒一次性 `vhuba_` 授权码并跳转回客户端回调地址。
+ */
 export const OAuthConsentCard: React.FC<OAuthConsentCardProps> = ({
   user,
   params,

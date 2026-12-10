@@ -19,12 +19,12 @@ import (
 
 const maxOAuthHTTPBodyBytes = 32 << 10
 
-// OAuthHTTPHandlers 提供 Hub 自建 OAuth2 授权中心的标准 HTTP 端点（POST /oauth/token 与 POST /oauth/revoke）。
+// OAuthHTTPHandlers 提供 Hub 自建 OAuth2 授权中心的标准 HTTP 端点（POST /oauth/token 与 POST /oauth/revoke，依据 design/0033 §二.3）。
 type OAuthHTTPHandlers struct {
-	Auth         contracts.AuthService
-	OAuth        contracts.OAuthService
-	Signer       contracts.TokenSigner
-	LoginLimiter *KeyedLimiter
+	Auth         contracts.AuthService  // 刷新令牌与登出吊销业务服务
+	OAuth        contracts.OAuthService // PKCE 授权码兑换与 grant 签发业务服务
+	Signer       contracts.TokenSigner  // Access Token 作用域校验器（确保仅放行 scope=oauth）
+	LoginLimiter *KeyedLimiter          // 按源 IP 的令牌端点限流器
 }
 
 type oauthTokenSuccessResponse struct {

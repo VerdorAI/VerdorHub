@@ -1,11 +1,26 @@
 import React from 'react';
 import { Check, Copy, Link2, X } from 'lucide-react';
 
+// ==============================
+// 私有组件属性
+// ==============================
+
 interface PairingHashBannerProps {
-  pairingCode: string;
-  onDismiss: () => void;
+  pairingCode: string;  // 已从 URL Fragment 提取进内存的 vhubn_* 临时配对码
+  onDismiss: () => void; // 关闭横幅回调
 }
 
+// ==============================
+// 导出一次性节点配对链接提示横幅组件
+// ==============================
+
+/**
+ * 检测到 URL `#vhubn_*` 片段时展示的引导横幅组件。
+ *
+ * @remarks
+ * 依据 `design/0033 §一`，地址栏中的 `#vhubn_...` 在入口初始化时即已被抹除，
+ * 本横幅仅基于内存中的 `pairingCode` 提供一键重新复制与脱敏前缀展示，提示用户粘贴至宿主机桌面端或 CLI 兑换长期 `vhub_` 令牌。
+ */
 export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCode, onDismiss }) => {
   const [copied, setCopied] = React.useState(false);
   const fullLink = React.useMemo(() => `${window.location.origin}#${pairingCode}`, [pairingCode]);

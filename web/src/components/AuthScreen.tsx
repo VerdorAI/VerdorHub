@@ -14,9 +14,13 @@ import {
 } from '../api/hub';
 import { QrMatrixSvg } from './QrMatrixSvg';
 
+// ==============================
+// 私有组件属性与四阶段状态机类型
+// ==============================
+
 interface AuthScreenProps {
-  policy: ServerPolicy;
-  onAuthenticated: (tokens: AuthTokens) => void;
+  policy: ServerPolicy;                   // 实例策略摘要（决定是否开放注册与 Passkey 可用性）
+  onAuthenticated: (tokens: AuthTokens) => void; // 认证及必要 MFA 绑定/核验完成后的回调
 }
 
 type Stage =
@@ -25,6 +29,20 @@ type Stage =
   | { kind: 'mfa_enroll'; mfaToken: string; methods: MfaMethod[] }
   | { kind: 'recovery_codes'; codes: string[]; tokens: AuthTokens };
 
+// ==============================
+// 导出登录、注册与 MFA 流程组件
+// ==============================
+
+/**
+ * VerdorHub 管理员认证与强制二次验证（MFA）交互视图。
+ *
+ * @remarks
+ * 依据 `design/0033` 与 `spec/0007` 承接四阶段状态迁移：
+ * 1. `credentials`：账号密码登录，或在 `REGISTRATION_MODE_OPEN` 下自助注册；
+ * 2. `mfa_enroll`：强制 MFA 策略下首次绑定 Passkey 或 TOTP（`scope=mfa_enroll`）；
+ * 3. `mfa_verify`：已绑因子账号执行 Passkey、TOTP 或备用恢复码二次验证（`scope=mfa_verify`）；
+ * 4. `recovery_codes`：首次启用 MFA 时一次性展示 10 组高熵备用恢复码。
+ */
 export const AuthScreen: React.FC<AuthScreenProps> = ({ policy, onAuthenticated }) => {
   const [stage, setStage] = React.useState<Stage>({ kind: 'credentials', mode: 'login' });
   const [username, setUsername] = React.useState('');

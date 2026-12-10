@@ -25,10 +25,10 @@ import (
 // 导出存储结构体与初始化入口
 // ==============================
 
-// 支持的底层数据库驱动名称常量。
+// 支持的底层数据库驱动名称常量（对应 spec/0014 双纯 Go 驱动基线）。
 const (
-	DriverSQLite   = "sqlite"
-	DriverPostgres = "postgres"
+	DriverSQLite   = "sqlite"   // 默认纯 Go SQLite 驱动标识
+	DriverPostgres = "postgres" // 可选纯 Go PostgreSQL (pgx/v5) 驱动标识
 )
 
 // 编译期验证 DBStore 完整实现 contracts.Store 契约。
@@ -36,13 +36,14 @@ var _ contracts.Store = (*DBStore)(nil)
 
 // DBStore 封装 VerdorHub 的双驱动数据库连接与全部持久化仓储实现。
 type DBStore struct {
-	db      *gorm.DB
-	sqlDB   *sql.DB
-	driver  string
-	writeMu sync.Mutex
+	db      *gorm.DB   // 底层 GORM 数据库句柄
+	sqlDB   *sql.DB    // 标准库连接池句柄（用于生命周期与连接数控制）
+	driver  string     // 当前启用的存储驱动名（"sqlite" 或 "postgres"）
+	writeMu sync.Mutex // SQLite 模式下串行化写入操作的进程内互斥锁
 }
 
-// Open 按给定存储配置打开底层 SQLite 或 PostgreSQL 连接池，并自动执行幂等版本化迁移。
+// Open 按给定存储配置打开底层 SQLite 或 PostgreSQL 连接池，并自动执行幂等版本化迁移
+// （依据 design/0004 §三.1 与 spec/0014 纯 Go 双驱动基线）。
 //
 // 在 SQLite 模式下：
 //   - 非内存路径会先以 0700 权限创建/收紧父目录，拒绝符号链接，并将数据文件权限收敛至 0600；

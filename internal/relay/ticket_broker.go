@@ -17,16 +17,16 @@ import (
 // 导出配置、默认参数与票据代理结构
 // ==============================
 
-// TicketBroker 默认运行参数常量。
+// TicketBroker 默认运行参数常量（依据 design/0004 §四.2–§四.4 与 runbook/0001 §5.4）。
 const (
-	DefaultTicketTTL            = 30 * time.Second
-	DefaultPairTimeout          = 15 * time.Second
-	DefaultMaxTunnelsPerAccount = 16
-	DefaultSweepInterval        = 5 * time.Second
-	DefaultMaxFrameBytes        = 4 * 1024 * 1024 // 4 MiB
-	DefaultHeartbeatInterval    = 20 * time.Second
+	DefaultTicketTTL            = 30 * time.Second // 一次性票据绝对有效期（30 秒）
+	DefaultPairTimeout          = 15 * time.Second // 半开配对超时窗口（15 秒，触发关闭码 4408）
+	DefaultMaxTunnelsPerAccount = 16               // 单账号最大并发活跃隧道配额
+	DefaultSweepInterval        = 5 * time.Second  // 后台清理过期未消费票据槽的巡检间隔
+	DefaultMaxFrameBytes        = 4 * 1024 * 1024  // 数据面单帧上限（4 MiB）
+	DefaultHeartbeatInterval    = 20 * time.Second // 数据面 WebSocket 协议层 Ping 保活间隔
 
-	ticketEntropyBytes = 32
+	ticketEntropyBytes = 32 // 一次性票据随机熵字节数
 )
 
 // BrokerConfig 控制 [TicketBroker] 的票据寿命、半开配对窗口、配额上限、帧限制与测试探针。
@@ -40,22 +40,23 @@ type BrokerConfig struct {
 	Tap                  TapFunc       // 可选只读密文探针（生产环境必须保持 nil）
 }
 
-// TicketBroker 管理一次性双侧中继票据签发、单账号并发配额、任意先后到达配对以及活跃盲转发隧道索引。
+// TicketBroker 管理一次性双侧中继票据签发、单账号并发配额、任意先后到达配对以及活跃盲转发隧道索引
+// （依据 design/0004 §四.2 状态机）。
 type TicketBroker struct {
-	cfg BrokerConfig
+	cfg BrokerConfig // 不可变票据代理配置
 
-	mu        sync.Mutex
-	closed    bool
-	userQuota map[string]int
-	bySession map[string]*tunnelSlot
-	byTicket  map[string]ticketEntry
-	byToken   map[string]map[string]*tunnelSlot
-	byNode    map[contracts.NodeKey]map[string]*tunnelSlot
+	mu        sync.Mutex                                   // 保护槽位状态与所有索引表
+	closed    bool                                         // 标记代理是否已关闭
+	userQuota map[string]int                               // 按 user_id 统计的已占用并发隧道配额
+	bySession map[string]*tunnelSlot                       // 按 session_id 索引的槽位表
+	byTicket  map[string]ticketEntry                       // 按未消费明文票据索引的入口表
+	byToken   map[string]map[string]*tunnelSlot            // 按 relay_token_id 索引的级联清理表
+	byNode    map[contracts.NodeKey]map[string]*tunnelSlot // 按 (user_id, daemon_id) 索引的级联清理表
 
-	stopCh    chan struct{}
-	closeOnce sync.Once
-	sweepWG   sync.WaitGroup
-	activeWG  sync.WaitGroup
+	stopCh    chan struct{}  // 停止后台清理协程的广播信号
+	closeOnce sync.Once      // 确保 Close 仅执行一次
+	sweepWG   sync.WaitGroup // 等待后台 sweepLoop 退出
+	activeWG  sync.WaitGroup // 等待所有在途盲转发收尾退出
 }
 
 // NewTicketBroker 创建并启动带后台过期清扫协程的 [TicketBroker]。
@@ -189,10 +190,10 @@ func (b *TicketBroker) CancelSession(sessionID string) {
 // ClaimedTicket 表示在 WebSocket 升级前已完成原子核销的一次性票据句柄。
 // 调用方在 websocket.Accept 成功后必须调用 [ClaimedTicket.Pipe]；若升级失败则必须调用 [ClaimedTicket.Release]。
 type ClaimedTicket struct {
-	broker *TicketBroker
-	slot   *tunnelSlot
-	side   contracts.RelaySide
-	used   sync.Once
+	broker *TicketBroker       // 所属票据代理
+	slot   *tunnelSlot         // 关联的中继配对槽位
+	side   contracts.RelaySide // 当前已核销票据对应的端侧角色（client / daemon）
+	used   sync.Once           // 保证 Pipe 与 Release 之间互斥且至多生效一次
 }
 
 // ClaimTicket 在 WebSocket Upgrade 前原子校验并一次性消费 ticket。

@@ -123,7 +123,7 @@ func TestCLIInitOwnerTokenAndNodeSubcommands(t *testing.T) {
 		t.Fatalf("unexpected node list output:\n%s", stdout.String())
 	}
 
-	// node remove 解绑删除该节点。
+	// node remove 解绑删除独占令牌节点，并原子级联吊销其独占关联的 vhub_ 令牌。
 	stdout.Reset()
 	stderr.Reset()
 	code = run(
@@ -135,8 +135,22 @@ func TestCLIInitOwnerTokenAndNodeSubcommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("node remove failed: code=%d stderr=%q", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Node removed: daemon-cli-01") {
-		t.Fatalf("unexpected node remove output: %q", stdout.String())
+	if !strings.Contains(stdout.String(), "Node removed: daemon-cli-01") ||
+		!strings.Contains(stdout.String(), "revoked_token="+tokenID) {
+		t.Fatalf("unexpected node remove output (expected cascaded token revocation): %q", stdout.String())
+	}
+
+	// 验证 tok-cli-01 已被级联吊销。
+	stdout.Reset()
+	stderr.Reset()
+	code = run(
+		[]string{"token", "list", "--data-dir", dataDir, "--username", "admin"},
+		nil,
+		&stdout,
+		&stderr,
+	)
+	if code != 0 || !strings.Contains(stdout.String(), "revoked") {
+		t.Fatalf("expected %s cascaded to revoked after node remove, code=%d out=%q", tokenID, code, stdout.String())
 	}
 
 	// 再次 node list 不应包含已删节点；再次 node remove 应返回退出码 1。
@@ -162,11 +176,46 @@ func TestCLIInitOwnerTokenAndNodeSubcommands(t *testing.T) {
 		t.Fatalf("expected exit 1 on removing already deleted node, got %d", code)
 	}
 
-	// 5. token revoke 吊销令牌后，token list 状态切换为 revoked。
+	// 4.1 验证共享令牌多节点场景：删首个节点保留令牌 active，删最后一个节点才级联吊销。
+	sharedTokenID := "tok-cli-shared"
+	seedTokenInSQLite(t, filepath.Join(dataDir, "hub.sqlite3"), "admin", sharedTokenID, "shared-cluster")
+	pubKey2 := bytes.Repeat([]byte{0x7b}, contracts.Curve25519PubKeyLen)
+	pubKey3 := bytes.Repeat([]byte{0x7c}, contracts.Curve25519PubKeyLen)
+	seedNodeInSQLite(t, filepath.Join(dataDir, "hub.sqlite3"), "admin", sharedTokenID, "daemon-shared-1", "box-a", "linux/amd64", pubKey2)
+	seedNodeInSQLite(t, filepath.Join(dataDir, "hub.sqlite3"), "admin", sharedTokenID, "daemon-shared-2", "box-b", "linux/amd64", pubKey3)
+
 	stdout.Reset()
 	stderr.Reset()
 	code = run(
-		[]string{"token", "revoke", "--data-dir", dataDir, "--token-id", tokenID},
+		[]string{"node", "remove", "--data-dir", dataDir, "--username", "admin", "--daemon-id", "daemon-shared-1"},
+		nil,
+		&stdout,
+		&stderr,
+	)
+	if code != 0 || strings.Contains(stdout.String(), "revoked_token=") {
+		t.Fatalf("expected shared token preserved on first node removal, code=%d out=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run(
+		[]string{"node", "remove", "--data-dir", dataDir, "--username", "admin", "--daemon-id", "daemon-shared-2"},
+		nil,
+		&stdout,
+		&stderr,
+	)
+	if code != 0 || !strings.Contains(stdout.String(), "revoked_token="+sharedTokenID) {
+		t.Fatalf("expected shared token revoked on last node removal, code=%d out=%q stderr=%q", code, stdout.String(), stderr.String())
+	}
+
+	// 5. 独立令牌通过 token revoke 吊销后，token list 状态切换为 revoked。
+	manualTokenID := "tok-cli-02"
+	seedTokenInSQLite(t, filepath.Join(dataDir, "hub.sqlite3"), "admin", manualTokenID, "manual-token")
+
+	stdout.Reset()
+	stderr.Reset()
+	code = run(
+		[]string{"token", "revoke", "--data-dir", dataDir, "--token-id", manualTokenID},
 		nil,
 		&stdout,
 		&stderr,
@@ -174,7 +223,7 @@ func TestCLIInitOwnerTokenAndNodeSubcommands(t *testing.T) {
 	if code != 0 {
 		t.Fatalf("token revoke failed: code=%d stderr=%q", code, stderr.String())
 	}
-	if !strings.Contains(stdout.String(), "Relay token revoked: "+tokenID) {
+	if !strings.Contains(stdout.String(), "Relay token revoked: "+manualTokenID) {
 		t.Fatalf("unexpected token revoke output: %q", stdout.String())
 	}
 
@@ -186,7 +235,7 @@ func TestCLIInitOwnerTokenAndNodeSubcommands(t *testing.T) {
 		&stdout,
 		&stderr,
 	)
-	if code != 0 || !strings.Contains(stdout.String(), "revoked") {
+	if code != 0 || !strings.Contains(stdout.String(), manualTokenID) || !strings.Contains(stdout.String(), "revoked") {
 		t.Fatalf("expected revoked status in token list, code=%d out=%q", code, stdout.String())
 	}
 }

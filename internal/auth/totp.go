@@ -23,23 +23,23 @@ import (
 // 导出 RFC 6238 TOTP 算法与加密落盘器
 // ==============================
 
-// TOTP RFC 6238 与密钥派生常量。
+// TOTP RFC 6238 与密钥派生常量（依据 design/0033 与 runbook/0001 §5.4）。
 const (
-	TOTPPeriodSeconds = 30 // 标准 30 秒时间步长
-	TOTPDigits        = 6  // 标准 6 位十进制验证码
-	TOTPSkewSteps     = 1  // 允许 ±1 个步长（±30 秒）时钟漂移容错
-	TOTPSecretBytes   = 20 // 160-bit 随机种子（RFC 4226 推荐）
-	DefaultTOTPIssuer = "VerdorHub"
+	TOTPPeriodSeconds = 30          // 标准 30 秒时间步长
+	TOTPDigits        = 6           // 标准 6 位十进制验证码
+	TOTPSkewSteps     = 1           // 允许 ±1 个步长（±30 秒）时钟漂移容错
+	TOTPSecretBytes   = 20          // 160-bit 随机种子（RFC 4226 推荐）
+	DefaultTOTPIssuer = "VerdorHub" // 验证器展示的默认发行方名称
 
-	totpHKDFSalt = "verdor-hub-totp-key-salt-v1"
-	totpHKDFInfo = "verdor-hub:totp-secret-encryption:v1"
+	totpHKDFSalt = "verdor-hub-totp-key-salt-v1"          // HKDF 固定盐值
+	totpHKDFInfo = "verdor-hub:totp-secret-encryption:v1" // HKDF 上下文隔离标识
 )
 
 var base32NoPadding = base32.StdEncoding.WithPadding(base32.NoPadding)
 
 // TOTPCipher 负责使用从主密钥经 HKDF-SHA256 派生的独立 AES-256-GCM 密钥加密与解密 TOTP 种子。
 type TOTPCipher struct {
-	aead cipher.AEAD
+	aead cipher.AEAD // AES-256-GCM 认证加密原语
 }
 
 // NewTOTPCipher 使用 HKDF-SHA256 从至少 32 字节的主密钥派生独立 AES-256-GCM 加密器。

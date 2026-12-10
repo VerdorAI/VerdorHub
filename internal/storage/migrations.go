@@ -45,7 +45,7 @@ var migrations = []migrationStep{
 }
 
 // MigrationSQL 返回指定驱动（"sqlite" 或 "postgres"）的全部版本（v1..v4）DDL 语句列表，
-// 供迁移执行与跨驱动方言单测核验。
+// 供迁移执行与跨驱动方言单测核验（依据 design/0004 §三.1 与 design/0033 §三.1）。
 func MigrationSQL(driver string) ([]string, error) {
 	var all []string
 	for _, step := range migrations {
@@ -58,9 +58,11 @@ func MigrationSQL(driver string) ([]string, error) {
 	return all, nil
 }
 
-// Migrate 按版本顺序幂等执行全部尚未应用的数据库结构迁移。
+// Migrate 按版本顺序幂等执行全部尚未应用的数据库结构迁移（依据 design/0004 §三.1 与 spec/0014）。
 //
 // 严格通过 schema_migrations 追踪已落盘版本，严禁调用 GORM AutoMigrate 隐式改表。
+// 说明：v1 中 refresh_tokens.revoked_at 与 relay_tokens.expires_at/revoked_at/last_used_at
+// 采用 BIGINT NOT NULL DEFAULT 0（以 0 作为未设置/永不过期哨兵值），对应 hub.proto 与领域实体约定。
 func (s *DBStore) Migrate(ctx context.Context) error {
 	if s == nil || s.db == nil {
 		return fmt.Errorf("%w: storage is not initialized", contracts.ErrConfigInvalid)

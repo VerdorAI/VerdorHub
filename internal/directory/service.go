@@ -20,11 +20,11 @@ var _ contracts.NodeDirectoryService = (*Service)(nil)
 
 // Service 实现账号维度的节点列表融合查询、节点解绑踢下线与中继会话票据申请。
 type Service struct {
-	repo     contracts.NodeRepository
-	online   contracts.OnlineNodeRegistry
-	notifier contracts.RelayControlNotifier
-	opener   contracts.RelaySessionOpener
-	now      func() time.Time
+	repo     contracts.NodeRepository       // 节点目录持久化仓储
+	online   contracts.OnlineNodeRegistry   // 内存实时在线节点快照查询接口
+	notifier contracts.RelayControlNotifier // 节点解绑与令牌吊销踢下线通知器
+	opener   contracts.RelaySessionOpener   // 一次性盲转发会话开启器
+	now      func() time.Time               // 当前时钟函数
 }
 
 // NewService 创建 [Service] 实例，组合持久化仓储、内存实时在线表、吊销通知器与中继会话开启器。
@@ -43,7 +43,8 @@ func NewService(
 	}
 }
 
-// ListMyNodes 读取指定账号名下的持久化节点记录与内存实时在线态，按 daemon_id 融合为 [contracts.NodeView] 列表。
+// ListMyNodes 读取指定账号名下的持久化节点记录与内存实时在线态，按 daemon_id 融合为 [contracts.NodeView] 列表
+// （依据 design/0004 §二.4 与 §三.1 节点视图融合契约）。
 //
 // 融合与排序规则：
 //   - 在线节点以实时快照的 Hostname、OSArch、DaemonStaticPubKey 与 LastSeenAtMs 覆盖持久化字段并标记 Online=true；
@@ -123,7 +124,7 @@ func (s *Service) ListMyNodes(ctx context.Context, userID string) ([]contracts.N
 	return views, nil
 }
 
-// RemoveMyNode 在单事务中删除归属指定账号的节点记录并吊销其独占令牌，
+// RemoveMyNode 在单事务中删除归属指定账号的节点记录并吊销其独占令牌（依据 design/0004 与 design/0033），
 // 随后立即通知控制面踢下线该节点及其活跃隧道和待注册连接，防止旧令牌残留复活。
 func (s *Service) RemoveMyNode(ctx context.Context, userID, daemonID string) error {
 	userID = strings.TrimSpace(userID)

@@ -19,13 +19,13 @@ var fallbackHTML []byte
 // 导出内嵌 Web 管理控制台 HTTP 处理器
 // ==============================
 
-// Handler 返回挂载于 VerdorHub 根路径的只读静态管理前端处理器。
+// Handler 返回挂载于 VerdorHub 根路径的只读静态管理前端处理器（依据 design/0033 与 runbook/0001 §3）。
 //
 // 路由行为：
-//   - 仅放行 GET / HEAD 请求，且拒绝 /verdor.hub.v1.* / /bridge/* 等未知协议路径以免混淆 API 报错；
+//   - 仅放行 GET / HEAD 请求，且拒绝 /verdor.* / /bridge/* 等协议路径以免混淆 API 报错；
 //   - 精确命中 dist 内静态资源（如 /assets/*.js）时直接输出并附强不可变缓存头；
-//   - /assets/* 缺失时明确返回 404，绝不回落 HTML；
-//   - 其余前端路由（如 /、/nodes、/tokens、/clients、/security）返回 index.html（若仅源码编译未构建前端则回落 fallback.html，no-store）。
+//   - /assets/* 或带扩展名资源缺失时明确返回 404，绝不回落 HTML；
+//   - 其余前端路由（如 /、/oauth/authorize）返回 index.html（若仅源码编译未构建前端则回落 fallback.html，no-store）。
 func Handler() http.Handler {
 	sub, err := fs.Sub(embeddedDist, "dist")
 	if err != nil {
@@ -33,6 +33,10 @@ func Handler() http.Handler {
 	}
 	return newHandlerFromFS(sub, fallbackHTML)
 }
+
+// ==============================
+// 私有嵌入式文件路由与安全响应头助手
+// ==============================
 
 func newHandlerFromFS(dist fs.FS, fallback []byte) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {

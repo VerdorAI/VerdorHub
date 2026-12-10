@@ -24,11 +24,15 @@ import (
 	"github.com/VerdorAI/VerdorHub/internal/token"
 )
 
-// 构建期可通过 -ldflags "-X main.version=... -X main.commit=..." 注入的版本信息。
+// 构建期可通过 -ldflags "-X main.version=... -X main.commit=..." 注入的版本信息（参见 design/0035）。
 var (
-	version = config.DefaultVersion
-	commit  = "dev"
+	version = config.DefaultVersion // 服务构建版本号
+	commit  = "dev"                 // 构建源码提交哈希
 )
+
+// ==============================
+// 程序入口
+// ==============================
 
 func main() {
 	os.Exit(run(os.Args[1:], os.Stdin, os.Stdout, os.Stderr))
@@ -400,11 +404,18 @@ func runNodeRemove(args []string, stdout, stderr io.Writer) int {
 		_, _ = fmt.Fprintf(stderr, "lookup user %q failed: %v\n", *username, err)
 		return 1
 	}
-	if err := store.DeleteNode(ctx, user.ID, strings.TrimSpace(*daemonID)); err != nil {
+	trimmedDaemonID := strings.TrimSpace(*daemonID)
+	// 在单事务中删除 nodes 记录并在同账号已无其他节点引用时原子吊销其独占 vhub_ 令牌（对齐 design/0033 与 runbook/0001 §5.3）。
+	revokedTokenID, err := store.DeleteNodeAndRevokeToken(ctx, user.ID, trimmedDaemonID, time.Now().UTC().UnixMilli())
+	if err != nil {
 		_, _ = fmt.Fprintf(stderr, "remove node failed: %v\n", err)
 		return 1
 	}
-	_, _ = fmt.Fprintf(stdout, "Node removed: %s\n", strings.TrimSpace(*daemonID))
+	if revokedTokenID != "" {
+		_, _ = fmt.Fprintf(stdout, "Node removed: %s (revoked_token=%s)\n", trimmedDaemonID, revokedTokenID)
+	} else {
+		_, _ = fmt.Fprintf(stdout, "Node removed: %s\n", trimmedDaemonID)
+	}
 	return 0
 }
 

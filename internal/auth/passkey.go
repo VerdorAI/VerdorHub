@@ -23,24 +23,24 @@ import (
 // 导出 WebAuthn Passkey 提供器与结果类型
 // ==============================
 
-// WebAuthn 挑战存储有效期与容量上限常量。
+// WebAuthn 挑战存储有效期与容量上限常量（依据 design/0033 与 spec/0014）。
 const (
-	DefaultPasskeyChallengeTTL = 3 * time.Minute
-	maxPasskeyChallenges       = 4096
+	DefaultPasskeyChallengeTTL = 3 * time.Minute // 单个 WebAuthn 挑战有效期
+	maxPasskeyChallenges       = 4096            // 内存待决挑战最大条数上限
 )
 
 type passkeyChallengeKind uint8
 
 const (
-	challengeKindRegister passkeyChallengeKind = iota + 1
-	challengeKindLogin
+	challengeKindRegister passkeyChallengeKind = iota + 1 // Passkey 注册挑战类型
+	challengeKindLogin                                    // Passkey 登录断言挑战类型
 )
 
 type passkeyChallengeEntry struct {
-	userID    string
-	kind      passkeyChallengeKind
-	session   webauthn.SessionData
-	expiresAt time.Time
+	userID    string               // 发起挑战的账号 ID
+	kind      passkeyChallengeKind // 挑战用途（注册 / 登录）
+	session   webauthn.SessionData // go-webauthn 序列化会话挑战数据
+	expiresAt time.Time            // 挑战过期时间
 }
 
 // VerifiedPasskeyAssertion 封装 WebAuthn 登录断言验签通过后的凭据更新信息。
@@ -52,15 +52,15 @@ type VerifiedPasskeyAssertion struct {
 
 // PasskeyProvider 封装基于 go-webauthn/webauthn 的 Passkey 注册/登录验签与有界内存挑战库。
 type PasskeyProvider struct {
-	enabled      bool
-	rpID         string
-	rpName       string
-	wa           *webauthn.WebAuthn
-	challengeTTL time.Duration
-	now          func() time.Time
+	enabled      bool               // 服务端是否已配置有效的 RP ID 并启用 Passkey
+	rpID         string             // WebAuthn Relying Party ID
+	rpName       string             // WebAuthn Relying Party 展示名称
+	wa           *webauthn.WebAuthn // 底层 go-webauthn 验证实例
+	challengeTTL time.Duration      // 挑战有效期
+	now          func() time.Time   // 当前时钟函数
 
-	mu         sync.Mutex
-	challenges map[string]passkeyChallengeEntry
+	mu         sync.Mutex                       // 保护 challenges 表的互斥锁
+	challenges map[string]passkeyChallengeEntry // 按 challenge_id 索引的一次性内存挑战库
 }
 
 // NewPasskeyProvider 依据 WebAuthn 配置构造 Passkey 提供器。

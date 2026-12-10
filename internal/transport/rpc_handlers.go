@@ -716,6 +716,10 @@ func (h *OAuthRPCHandler) RevokeOAuthGrant(
 	return connect.NewResponse(&hubv1.RevokeOAuthGrantResponse{}), nil
 }
 
+// ==============================
+// 私有新增服务 Protobuf 转换助手
+// ==============================
+
 func toProtoDaemonPairingLinkInfo(l contracts.DaemonPairingCode) *hubv1.DaemonPairingLinkInfo {
 	return &hubv1.DaemonPairingLinkInfo{
 		LinkId:        l.ID,

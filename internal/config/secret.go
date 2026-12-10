@@ -16,7 +16,8 @@ import (
 // 导出安全目录、符号链接校验与 JWT 密钥加载
 // ==============================
 
-// EnsureSecureDir 校验目标目录及其直接父目录不是符号链接，并以 0700 权限创建或收紧目录权限。
+// EnsureSecureDir 校验目标目录及其直接父目录不是符号链接，并以 0700 权限创建或收紧目录权限
+// （依据 design/0004 与 runbook/0001 §5.1 安全权限基线）。
 func EnsureSecureDir(dir string) error {
 	cleaned := filepath.Clean(strings.TrimSpace(dir))
 	if cleaned == "" || cleaned == "." {
@@ -58,7 +59,7 @@ func RejectSymlink(path string) error {
 	return nil
 }
 
-// LoadOrCreateJWTSecret 返回用于签发与校验 Access Token 的高熵签名密钥（>= 32 字节）。
+// LoadOrCreateJWTSecret 返回用于签发与校验 Access Token 的高熵签名密钥（>= 32 字节，参见 design/0004 §二.3）。
 // 若 cfg.Auth.JWTSecret 已显式配置则直接使用；否则从 cfg.Auth.JWTSecretFile 读取，
 // 若文件不存在则以 0600 权限原子生成并持久化 32 字节密码学随机密钥。
 func LoadOrCreateJWTSecret(cfg *Config) ([]byte, error) {

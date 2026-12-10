@@ -10,14 +10,15 @@ import (
 // 导出独立 Web SPA 跨域（CORS）中间件
 // ==============================
 
+// CORS 响应头与预检缓存常量（依据 runbook/0001 §2.4 锁定 Connect-Protocol-Version 放行列表）。
 const (
-	corsAllowMethods = "GET, POST, OPTIONS"
-	corsAllowHeaders = "Authorization, Content-Type, Connect-Protocol-Version, Connect-Timeout-Ms"
+	corsAllowMethods  = "GET, POST, OPTIONS"
+	corsAllowHeaders  = "Authorization, Content-Type, Connect-Protocol-Version, Connect-Timeout-Ms"
 	corsExposeHeaders = "Connect-Protocol-Version, Grpc-Status, Grpc-Message"
 	corsMaxAgeSeconds = "600"
 )
 
-// NewCORSMiddleware 依据精确 Origin 白名单构造 CORS 处理中间件。
+// NewCORSMiddleware 依据精确 Origin 白名单构造 CORS 处理中间件（依据 runbook/0001 §2.4 与 §3.3）。
 //
 // 当 allowedOrigins 为空时仅允许同源请求，所有跨域 OPTIONS 预检返回 403 Forbidden 且不下发任何 Access-Control-Allow-* 头；
 // 命中白名单的跨域请求精准回显该 Origin，并放行 Connect Protocol v1 所需的 Authorization、Content-Type、

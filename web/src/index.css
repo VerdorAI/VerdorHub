@@ -1,3 +1,13 @@
+/**
+ * VerdorHub 内嵌管理前端全局样式与双主题语义 Token 表。
+ *
+ * 依据 `design/0033` 与 `spec/0008`：
+ * - 定义自适应系统偏好（`prefers-color-scheme: dark`）与显式 `[data-theme="light"|"dark"]` 的
+ *   日和竹影浅色 / 墨竹夜露深色语义配色变量；
+ * - 对壳体与交互控件默认设置 `user-select: none`，仅对 `input`、`textarea`、`code`、`pre` 与
+ *   `.select-text` 内容/密钥展示区域显式放行 `user-select: text`。
+ */
+
 @import "tailwindcss";
 
 :root {

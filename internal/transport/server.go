@@ -27,34 +27,34 @@ import (
 
 // ServerConfig 聚合构造单端口传输层 [Server] 所需的全部业务与安全依赖。
 type ServerConfig struct {
-	Config        *config.Config
-	Signer        contracts.TokenSigner
-	Auth          contracts.AuthService
-	MFA           contracts.MfaService
-	Tokens        contracts.RelayTokenService
-	Directory     contracts.NodeDirectoryService
-	DaemonPairing contracts.DaemonPairingService
-	OAuth         contracts.OAuthService
-	Users         contracts.UserRepository
-	ControlHub    *relay.DaemonControlHub
-	Broker        *relay.TicketBroker
-	WebUI         http.Handler // 可选：内置纯静态管理前端处理器（处理非 RPC 的 GET/HEAD 请求）
-	Logger        *slog.Logger
-	OnListen      func(addr net.Addr)
-	DisableH2C    bool // 仅在 TLS 启用或特殊测试场景按需关闭 h2c
+	Config        *config.Config                 // 归一化后的全局运行配置
+	Signer        contracts.TokenSigner          // HS256 JWT 签发与校验器
+	Auth          contracts.AuthService          // 账号认证业务服务
+	MFA           contracts.MfaService           // 二次验证（MFA）业务服务
+	Tokens        contracts.RelayTokenService    // Relay 中心令牌管理与核验服务
+	Directory     contracts.NodeDirectoryService // 节点目录融合与中继会话调度服务
+	DaemonPairing contracts.DaemonPairingService // 守护端临时配对链接兑换服务
+	OAuth         contracts.OAuthService         // OAuth2 PKCE 授权中心服务
+	Users         contracts.UserRepository       // 账号仓储（供 vhub_ 鉴权查核用户启用状态）
+	ControlHub    *relay.DaemonControlHub        // 在线 Daemon 控制连接枢纽
+	Broker        *relay.TicketBroker            // 一次性票据与盲转发代理
+	WebUI         http.Handler                   // 可选：内置纯静态管理前端处理器（处理非 RPC 的 GET/HEAD 请求）
+	Logger        *slog.Logger                   // 结构化日志器
+	OnListen      func(addr net.Addr)            // TCP 监听绑定成功回调
+	DisableH2C    bool                           // 仅在 TLS 启用或特殊测试场景按需关闭 h2c
 }
 
 // Server 承载 VerdorHub 的单端口路由分流、HTTP 服务器与优雅停机能力。
 type Server struct {
-	cfg     ServerConfig
-	handler http.Handler
+	cfg     ServerConfig // 服务端依赖与监听配置
+	handler http.Handler // 已完成 WS/h2c 分流装配的顶层 HTTP 处理器
 
-	mu         sync.Mutex
-	httpServer *http.Server
-	listener   net.Listener
+	mu         sync.Mutex   // 保护 httpServer 与 listener 生命周期状态
+	httpServer *http.Server // 底层 HTTP/h2c/TLS 服务器实例
+	listener   net.Listener // 绑定后的 TCP 监听器
 }
 
-// NewServer 按设计契约组装单端口多协议路由器（优先直交 WSS，其余走 h2c + connect-go）。
+// NewServer 按 design/0004 §三.2 与 design/0033 组装单端口多协议路由器（优先直交 WSS，其余走 h2c + connect-go）。
 func NewServer(cfg ServerConfig) *Server {
 	logger := cfg.Logger
 	if logger == nil {

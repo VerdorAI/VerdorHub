@@ -18,7 +18,7 @@ import (
 // 导出 JWT 签发器与常量定义
 // ==============================
 
-// JWT 签发策略与受限 MFA 票据防爆破常量。
+// JWT 签发策略与受限 MFA 票据防爆破常量（依据 design/0004 §二.3 与 runbook/0001 §5.4）。
 const (
 	JWTIssuer                 = "verdor-hub" // 锁定签发者标识
 	MinJWTSecretBytes         = 32           // HS256 最小密钥字节数
@@ -31,21 +31,21 @@ const (
 var _ contracts.TokenSigner = (*JWTSigner)(nil)
 
 type trackedTokenState struct {
-	failures    int
-	consumed    bool
-	invalidated bool
-	expiresAtMs int64
+	failures    int   // 当前累计 MFA 验证失败次数
+	consumed    bool  // 标记该受限 MFA 票据是否已被一次性成功消费
+	invalidated bool  // 标记该 JTI 是否已被作废
+	expiresAtMs int64 // 对应令牌过期时间戳（Unix 毫秒）
 }
 
 // JWTSigner 基于 HS256 实现正式 Access Token 与受限 MFA 票据的签发、严格验签及防爆破作废跟踪。
 type JWTSigner struct {
-	secret []byte
-	ttl    time.Duration
-	now    func() time.Time
+	secret []byte           // HS256 签名密钥副本（>= 32 字节）
+	ttl    time.Duration    // 正式令牌（full / oauth）有效期
+	now    func() time.Time // 当前时钟函数
 
-	mu      sync.Mutex
-	states  map[string]*trackedTokenState
-	lastGC  time.Time
+	mu     sync.Mutex                    // 保护 states 与 lastGC 的互斥锁
+	states map[string]*trackedTokenState // 按 jti 索引的失败计数与作废/已消费状态表
+	lastGC time.Time                     // 上次执行过期状态回收的时间戳
 }
 
 // NewJWTSigner 创建新的 HS256 JWT 签发器。

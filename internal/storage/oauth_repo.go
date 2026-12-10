@@ -16,6 +16,7 @@ import (
 // 导出 Hub 自建 OAuth2 + PKCE 仓储实现
 // ==============================
 
+// 编译期验证 DBStore 完整实现 contracts.OAuthRepository 契约。
 var _ contracts.OAuthRepository = (*DBStore)(nil)
 
 // CreateOAuthAuthCode 写入一条短期一次性 OAuth2 PKCE 授权码记录。
@@ -49,7 +50,8 @@ func (s *DBStore) CreateOAuthAuthCode(ctx context.Context, authCode contracts.OA
 	})
 }
 
-// ConsumeOAuthCodeAndCreateGrant 在单事务内校验、消费一次性 OAuth2 授权码并创建 oauth_grants 与 scope=oauth 刷新令牌。
+// ConsumeOAuthCodeAndCreateGrant 在单事务内校验、消费一次性 OAuth2 授权码并创建 oauth_grants 与 scope=oauth 刷新令牌
+// （依据 design/0033 §二.3 PKCE S256 原子核销契约）。
 func (s *DBStore) ConsumeOAuthCodeAndCreateGrant(
 	ctx context.Context,
 	codeHash string,

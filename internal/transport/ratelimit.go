@@ -17,21 +17,22 @@ import (
 // 导出限流器与可信反代客户端 IP 提取器
 // ==============================
 
-// KeyedLimiter 基于 golang.org/x/time/rate 为不同键（如客户端 IP 或账号 ID）提供有界内存的令牌桶限流。
+// KeyedLimiter 基于 golang.org/x/time/rate 为不同键（如客户端 IP 或账号 ID）提供有界内存的令牌桶限流
+// （依据 design/0004 §四.3 与 spec/0014 限流基线）。
 type KeyedLimiter struct {
-	limit      rate.Limit
-	burst      int
-	maxEntries int
-	idleTTL    time.Duration
+	limit      rate.Limit    // 每秒令牌填充速率
+	burst      int           // 突发容量上限
+	maxEntries int           // 内存分桶条数上限（防洪泛 OOM）
+	idleTTL    time.Duration // 分桶空闲过期回收阈值
 
-	mu      sync.Mutex
-	entries map[string]*limiterEntry
-	lastGC  time.Time
+	mu      sync.Mutex               // 保护 entries 与 lastGC 的互斥锁
+	entries map[string]*limiterEntry // 按 key 索引的令牌桶表
+	lastGC  time.Time                // 上次清理空闲分桶时间戳
 }
 
 type limiterEntry struct {
-	limiter  *rate.Limiter
-	lastSeen time.Time
+	limiter  *rate.Limiter // 单键令牌桶实例
+	lastSeen time.Time     // 最近一次触发 Allow 的时间戳
 }
 
 // NewKeyedLimiter 构造按键分桶的令牌桶限流器。
@@ -105,10 +106,10 @@ func (l *KeyedLimiter) gcLocked(now time.Time) {
 	}
 }
 
-// ClientIPExtractor 根据可选的可信反向代理 CIDR 白名单安全提取真实客户端 IP。
+// ClientIPExtractor 根据可选的可信反向代理 CIDR 白名单安全提取真实客户端 IP（依据 design/0004 §四.3 与 runbook/0001 §5.4）。
 // 默认（白名单为空）始终直取 r.RemoteAddr，杜绝攻击者伪造 X-Forwarded-For 绕过限流。
 type ClientIPExtractor struct {
-	trusted []netip.Prefix
+	trusted []netip.Prefix // 允许采信 X-Forwarded-For 的可信反向代理网段集合
 }
 
 // NewClientIPExtractor 解析可信反向代理 IP/CIDR 列表并构造提取器。
@@ -172,6 +173,10 @@ func (e *ClientIPExtractor) Extract(r *http.Request) string {
 	}
 	return remoteIP.String()
 }
+
+// ==============================
+// 私有可信代理判定与地址解析助手
+// ==============================
 
 func (e *ClientIPExtractor) isTrusted(addr netip.Addr) bool {
 	addr = addr.Unmap()

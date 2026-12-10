@@ -13,7 +13,7 @@ import (
 // 导出控制流帧类型常量与结构定义
 // ==============================
 
-// 冻结的 Daemon 控制连接（/bridge/v1/relay/daemon/control）JSON 文本帧类型与边界常量。
+// 冻结的 Daemon 控制连接（/bridge/v1/relay/daemon/control）JSON 文本帧类型与边界常量（依据 design/0004 §三.4 永久冻结）。
 const (
 	// FrameTypeRegisterControl 表示 Daemon 上线后发送的首包节点注册帧。
 	FrameTypeRegisterControl = "register_control"
@@ -40,50 +40,50 @@ const (
 
 // ControlFrameEnvelope 用于在不解析完整载荷前探测控制帧的 type 判别字段。
 type ControlFrameEnvelope struct {
-	Type string `json:"type"`
+	Type string `json:"type"` // 冻结的控制帧类型标识
 }
 
 // RegisterControlFrame 表示 Daemon 建立控制连接后必须在注册窗口内发送的首包帧。
 type RegisterControlFrame struct {
-	Type               string `json:"type"`
-	DaemonID           string `json:"daemon_id"`
-	Hostname           string `json:"hostname"`
-	OSArch             string `json:"os_arch"`
+	Type               string `json:"type"`                 // 固定为 "register_control"
+	DaemonID           string `json:"daemon_id"`            // 节点稳定标识（不超过 128 字节）
+	Hostname           string `json:"hostname"`             // 宿主机名（不超过 256 字节）
+	OSArch             string `json:"os_arch"`              // 操作系统与架构（如 darwin/arm64）
 	DaemonStaticPubKey string `json:"daemon_static_pubkey"` // 标准 Base64 编码的 32 字节 Curve25519 公钥
 }
 
 // RegisterAckFrame 表示 Hub 完成节点登记后回复给 Daemon 的上线确认帧。
 type RegisterAckFrame struct {
-	Type                 string `json:"type"`
-	ConnGen              uint64 `json:"conn_gen"`
-	HeartbeatIntervalSec int64  `json:"heartbeat_interval_sec"`
+	Type                 string `json:"type"`                   // 固定为 "register_ack"
+	ConnGen              uint64 `json:"conn_gen"`               // 服务端分配的单调递增连接代际号
+	HeartbeatIntervalSec int64  `json:"heartbeat_interval_sec"` // 期望的应用层心跳间隔（秒）
 }
 
 // ConnectRequestFrame 表示 Hub 通知 Daemon 反向拨入数据面盲转发端点的调度指令帧。
 type ConnectRequestFrame struct {
-	Type            string `json:"type"`
-	SessionID       string `json:"session_id"`
-	DaemonTicket    string `json:"daemon_ticket"`
-	RelayWSPath     string `json:"relay_ws_path"`
-	ExpiresAtUnixMs int64  `json:"expires_at_unix_ms"`
+	Type            string `json:"type"`               // 固定为 "connect_request"
+	SessionID       string `json:"session_id"`         // 本次 1:1 盲转发会话 UUID
+	DaemonTicket    string `json:"daemon_ticket"`      // Daemon 侧 30s 一次性数据面票据
+	RelayWSPath     string `json:"relay_ws_path"`      // 固定 "/bridge/v1/relay/daemon/data"
+	ExpiresAtUnixMs int64  `json:"expires_at_unix_ms"` // 票据绝对过期时间戳（Unix 毫秒）
 }
 
 // PingFrame 表示 Hub 周期性下发给 Daemon 的应用层心跳帧。
 type PingFrame struct {
-	Type string `json:"type"`
-	TsMs int64  `json:"ts_ms"`
+	Type string `json:"type"`  // 固定为 "ping"
+	TsMs int64  `json:"ts_ms"` // 服务端发送时刻（Unix 毫秒）
 }
 
 // PongFrame 表示 Daemon 响应心跳探针的应用层应答帧。
 type PongFrame struct {
-	Type string `json:"type"`
-	TsMs int64  `json:"ts_ms"`
+	Type string `json:"type"`  // 固定为 "pong"
+	TsMs int64  `json:"ts_ms"` // 原样或更新的应答时间戳（Unix 毫秒）
 }
 
 // RevokeNoticeFrame 表示 Hub 在强制断开控制连接前发送的原因通知帧。
 type RevokeNoticeFrame struct {
-	Type   string                 `json:"type"`
-	Reason contracts.RevokeReason `json:"reason"`
+	Type   string                 `json:"type"`   // 固定为 "revoke_notice"
+	Reason contracts.RevokeReason `json:"reason"` // 断开原因（token_revoked / node_removed / replaced_by_new_connection）
 }
 
 // ==============================

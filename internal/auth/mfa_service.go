@@ -15,7 +15,8 @@ import (
 // 导出 MfaService 业务方法实现
 // ==============================
 
-// GetMfaStatus 查询当前账号的 MFA 绑定状态、已注册 Passkey 列表、剩余恢复码数与可用方式。
+// GetMfaStatus 查询当前账号的 MFA 绑定状态、已注册 Passkey 列表、剩余恢复码数与可用方式
+// （依据 design/0033 与 runbook/0001 §2.4）。
 //
 // 该方法支持 full / mfa_verify / mfa_enroll 三态令牌调用。
 func (s *Service) GetMfaStatus(ctx context.Context, userID string) (contracts.MfaStatus, error) {
@@ -534,10 +535,10 @@ func (s *Service) RegenerateRecoveryCodes(ctx context.Context, userID, currentPa
 // ==============================
 
 type userMfaSummary struct {
-	totpFactor          *contracts.UserTotpFactor
-	totpEnabled         bool
-	passkeys            []contracts.UserPasskey
-	unusedRecoveryCodes int32
+	totpFactor          *contracts.UserTotpFactor // 数据库记录的 TOTP 因子（未绑定时为 nil）
+	totpEnabled         bool                      // TOTP 是否已完成首次验证并启用
+	passkeys            []contracts.UserPasskey   // 账号名下已绑定的 Passkey 列表
+	unusedRecoveryCodes int32                     // 剩余未使用的恢复码数量
 }
 
 func (u userMfaSummary) hasActiveFactor() bool {
