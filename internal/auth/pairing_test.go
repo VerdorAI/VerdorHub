@@ -231,3 +231,155 @@ func TestOAuthPKCEValidationExchangeRefreshAndGrantRevocation(t *testing.T) {
 		t.Fatalf("expected ErrFailedPrecondition on expired oauth code, got %v", err)
 	}
 }
+
+func TestOAuthRedirectURIAllowlistVerdorScheme(t *testing.T) {
+	svc, _, _ := newTestPairingAndOAuthEnv(t)
+
+	cases := []struct {
+		name        string
+		clientID    string
+		redirectURI string
+		want        bool
+	}{
+		{
+			name:        "desktop exact verdor callback allowed",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor://oauth/callback",
+			want:        true,
+		},
+		{
+			name:        "mobile exact verdor callback allowed",
+			clientID:    "verdor-mobile",
+			redirectURI: "verdor://oauth/callback",
+			want:        true,
+		},
+		{
+			name:        "scheme and host case insensitive allowed",
+			clientID:    "verdor-desktop",
+			redirectURI: "VERDOR://OAUTH/callback",
+			want:        true,
+		},
+		{
+			name:        "cli denied verdor custom scheme",
+			clientID:    "verdor-cli",
+			redirectURI: "verdor://oauth/callback",
+			want:        false,
+		},
+		{
+			name:        "web denied verdor custom scheme",
+			clientID:    "verdor-web",
+			redirectURI: "verdor://oauth/callback",
+			want:        false,
+		},
+		{
+			name:        "reject query parameters",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor://oauth/callback?x=1",
+			want:        false,
+		},
+		{
+			name:        "reject fragment",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor://oauth/callback#frag",
+			want:        false,
+		},
+		{
+			name:        "reject userinfo",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor://user@oauth/callback",
+			want:        false,
+		},
+		{
+			name:        "reject unexpected port",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor://oauth:443/callback",
+			want:        false,
+		},
+		{
+			name:        "reject non callback path",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor://oauth/other",
+			want:        false,
+		},
+		{
+			name:        "reject hub pair path as oauth callback",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor://hub/pair",
+			want:        false,
+		},
+		{
+			name:        "reject isolated verdor-plugin scheme",
+			clientID:    "verdor-desktop",
+			redirectURI: "verdor-plugin://foo/bar",
+			want:        false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := svc.IsRedirectURIAllowed(tc.clientID, tc.redirectURI); got != tc.want {
+				t.Fatalf("IsRedirectURIAllowed(%q, %q) = %v, want %v", tc.clientID, tc.redirectURI, got, tc.want)
+			}
+		})
+	}
+}
+
+func TestOAuthVerdorSchemePKCEEndToEnd(t *testing.T) {
+	svc, store, _ := newTestPairingAndOAuthEnv(t)
+	ctx := context.Background()
+
+	owner, err := store.GetUserByUsername(ctx, "xiao_lfeng")
+	if err != nil {
+		t.Fatalf("GetUserByUsername failed: %v", err)
+	}
+
+	for _, clientID := range []string{"verdor-desktop", "verdor-mobile"} {
+		t.Run(clientID, func(t *testing.T) {
+			verifier, challenge := makeTestPKCEPair("verdor_scheme_pkce_verifier_" + clientID + "_0123456789_ABCDEFGH")
+			redirectURI := "verdor://oauth/callback"
+
+			created, err := svc.CreateOAuthAuthorizationCode(
+				ctx,
+				owner.ID,
+				clientID,
+				redirectURI,
+				challenge,
+				"S256",
+				"state-"+clientID,
+				"relay",
+				"Custom Scheme Client",
+			)
+			if err != nil {
+				t.Fatalf("CreateOAuthAuthorizationCode(%s) failed: %v", clientID, err)
+			}
+
+			parsed, err := url.Parse(created.RedirectTo)
+			if err != nil {
+				t.Fatalf("parse redirect_to failed: %v", err)
+			}
+			if parsed.Scheme != "verdor" || parsed.Host != "oauth" || parsed.Path != "/callback" {
+				t.Fatalf("unexpected custom scheme redirect target: %q", created.RedirectTo)
+			}
+			if parsed.Query().Get("code") != created.Code || parsed.Query().Get("state") != "state-"+clientID {
+				t.Fatalf("missing code or state in redirect_to: %q", created.RedirectTo)
+			}
+
+			exRes, err := svc.ExchangeOAuthAuthorizationCode(ctx, clientID, created.Code, redirectURI, verifier, "darwin/arm64")
+			if err != nil {
+				t.Fatalf("ExchangeOAuthAuthorizationCode(%s) failed: %v", clientID, err)
+			}
+			claims, err := svc.signer.VerifyAccessToken(exRes.Tokens.AccessToken)
+			if err != nil {
+				t.Fatalf("VerifyAccessToken failed: %v", err)
+			}
+			if claims.Scope != contracts.TokenScopeOAuth || claims.GrantID != exRes.Grant.ID {
+				t.Fatalf("expected scope=oauth and matching grant_id, got %+v", claims)
+			}
+
+			// 重放同一授权码必须拒绝
+			if _, err := svc.ExchangeOAuthAuthorizationCode(ctx, clientID, created.Code, redirectURI, verifier, "darwin/arm64"); !errors.Is(err, contracts.ErrFailedPrecondition) {
+				t.Fatalf("expected ErrFailedPrecondition on replayed code, got %v", err)
+			}
+		})
+	}
+}

@@ -20,6 +20,7 @@ import {
   ChevronDown,
   ChevronUp,
   Copy,
+  ExternalLink,
   Fingerprint,
   KeyRound,
   Laptop,
@@ -49,6 +50,7 @@ import {
 import { BrandLockup, ThemeToggleButton, type ThemeMode } from './BrandLockup';
 import { QrMatrixSvg } from './QrMatrixSvg';
 import { RelaySwitchboard, type SwitchboardSelection } from './RelaySwitchboard';
+import { buildHubPairMagicUrl } from '../lib/magicLink';
 
 // ==============================
 // 私有类型与展示格式化助手
@@ -300,6 +302,21 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({
   const remainingSec = freshPairingContext
     ? Math.max(0, Math.floor((freshPairingContext.expiresAtMs - nowMs) / 1000))
     : 0;
+
+  const openPairingInDesktop = () => {
+    if (!freshPairingCode || typeof window === 'undefined') return;
+    const magicUrl = buildHubPairMagicUrl(
+      window.location.origin,
+      freshPairingCode,
+      freshPairingContext?.label,
+    );
+    if (!magicUrl) {
+      pushToast('当前地址不支持协议直唤，请复制下方完整配对链接手动粘贴', 'danger');
+      return;
+    }
+    window.location.assign(magicUrl);
+    pushToast('正在唤起幽篁客户端；若未自动打开，请复制链接粘贴至桌面端');
+  };
 
   const openDispenserFocus = React.useCallback((prefillLabel?: string) => {
     setTab('nodes');
@@ -784,6 +801,15 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({
                     <div className="flex flex-wrap items-center gap-1.5">
                       <button
                         type="button"
+                        onClick={openPairingInDesktop}
+                        className="hub-btn-primary"
+                        style={{ height: '30px' }}
+                      >
+                        <ExternalLink className="h-3.5 w-3.5" />
+                        <span>在幽篁客户端打开</span>
+                      </button>
+                      <button
+                        type="button"
                         onClick={() => void copyText(fullPairingUrl, 'link', '已复制完整一次性配对链接')}
                         className="hub-btn-secondary"
                         style={{ height: '30px' }}
@@ -955,23 +981,37 @@ export const ConsoleDashboard: React.FC<ConsoleDashboardProps> = ({
                           {fullPairingUrl}
                         </div>
 
-                        <div className="flex flex-wrap items-center justify-end gap-2">
-                          <button
-                            type="button"
-                            onClick={() => void copyText(fullPairingUrl, 'link', '已复制完整一次性配对链接')}
-                            className="hub-btn-secondary"
-                            style={{ height: '30px' }}
-                          >
-                            {copiedKey === 'link' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                            <span>{copiedKey === 'link' ? '已复制链接' : '复制完整链接'}</span>
-                          </button>
-                          <button
-                            type="button"
-                            onClick={() => void copyText(freshPairingCode, 'code', '已复制临时配对码')}
-                            className="hub-btn-ghost"
-                          >
-                            {copiedKey === 'code' ? '已复制临时码' : '仅复制临时码'}
-                          </button>
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="text-[11.5px]" style={{ color: 'var(--text-muted)' }}>
+                            若未自动唤起，请复制上方链接粘贴至桌面端或终端
+                          </span>
+                          <div className="flex flex-wrap items-center gap-2">
+                            <button
+                              type="button"
+                              onClick={openPairingInDesktop}
+                              className="hub-btn-primary"
+                              style={{ height: '30px' }}
+                            >
+                              <ExternalLink className="h-3.5 w-3.5" />
+                              <span>在幽篁客户端打开</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void copyText(fullPairingUrl, 'link', '已复制完整一次性配对链接')}
+                              className="hub-btn-secondary"
+                              style={{ height: '30px' }}
+                            >
+                              {copiedKey === 'link' ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
+                              <span>{copiedKey === 'link' ? '已复制链接' : '复制完整链接'}</span>
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => void copyText(freshPairingCode, 'code', '已复制临时配对码')}
+                              className="hub-btn-ghost"
+                            >
+                              {copiedKey === 'code' ? '已复制临时码' : '仅复制临时码'}
+                            </button>
+                          </div>
                         </div>
                       </div>
                     )}

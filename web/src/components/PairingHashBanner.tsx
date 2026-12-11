@@ -9,7 +9,8 @@
  */
 
 import React from 'react';
-import { Check, Copy, Link2, X } from 'lucide-react';
+import { Check, Copy, ExternalLink, Link2, X } from 'lucide-react';
+import { buildHubPairMagicUrl } from '../lib/magicLink';
 
 // ==============================
 // 私有组件属性
@@ -31,7 +32,15 @@ interface PairingHashBannerProps {
  */
 export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCode, onDismiss }) => {
   const [copied, setCopied] = React.useState(false);
+  const [launchedDesktop, setLaunchedDesktop] = React.useState(false);
   const fullLink = React.useMemo(() => `${window.location.origin}#${pairingCode}`, [pairingCode]);
+
+  const handleOpenInDesktop = () => {
+    const magicUrl = buildHubPairMagicUrl(window.location.origin, pairingCode);
+    if (!magicUrl) return;
+    setLaunchedDesktop(true);
+    window.location.assign(magicUrl);
+  };
 
   const handleCopy = async () => {
     try {
@@ -74,7 +83,21 @@ export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCod
               兑换唯一的长期 <code className="mono">vhub_</code> 节点令牌。临时码仅驻留于当前标签页内存中。
             </p>
             <div className="flex flex-wrap items-center gap-2 pt-1">
-              <button type="button" onClick={() => void handleCopy()} className="hub-btn-primary" style={{ height: '30px', fontSize: '12px' }}>
+              <button
+                type="button"
+                onClick={handleOpenInDesktop}
+                className="hub-btn-primary"
+                style={{ height: '30px', fontSize: '12px' }}
+              >
+                <ExternalLink className="h-3.5 w-3.5" />
+                <span>在幽篁桌面端打开</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => void handleCopy()}
+                className="hub-btn-secondary"
+                style={{ height: '30px', fontSize: '12px' }}
+              >
                 {copied ? <Check className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
                 <span>{copied ? '已复制完整配对链接' : '重新复制完整配对链接'}</span>
               </button>
@@ -85,6 +108,11 @@ export const PairingHashBanner: React.FC<PairingHashBannerProps> = ({ pairingCod
                 {pairingCode.slice(0, 14)}••••
               </code>
             </div>
+            {launchedDesktop && (
+              <p className="text-[11.5px] leading-relaxed" style={{ color: 'var(--text-muted)' }}>
+                已请求系统唤起幽篁桌面端。若浏览器拦截或本机未安装桌面端，可点击「重新复制完整配对链接」手动粘贴。
+              </p>
+            )}
           </div>
         </div>
         <button

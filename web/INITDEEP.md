@@ -20,11 +20,13 @@ web/
     ├── index.css                     # Tailwind v4 与 light/dark 语义 CSS 变量
     ├── api/
     │   └── hub.ts                    # Connect-JSON RPC 客户端、令牌自动续期、Passkey WebAuthn 封装与中文错误映射
+    ├── lib/
+    │   └── magicLink.ts              # `verdor://hub/pair` 魔术地址构造与 `verdor://` 协议识别纯辅助
     └── components/
         ├── AuthScreen.tsx            # 登录/注册、强制 MFA 首次绑定（mfa_enroll）与二次验证（mfa_verify）流程
-        ├── ConsoleDashboard.tsx      # 控制台三页签：nodes（节点目录/配对链接/vhub_ 令牌）、oauth、security
-        ├── OAuthConsentCard.tsx      # /oauth/authorize PKCE S256 授权确认页（生成授权码并回跳）
-        ├── PairingHashBanner.tsx     # 检测并展示 URL #vhubn_* 一次性节点配对链接横幅
+        ├── ConsoleDashboard.tsx      # 控制台三页签：nodes（节点目录/配对链接/vhub_ 令牌/一键客户端唤起）、oauth、security
+        ├── OAuthConsentCard.tsx      # /oauth/authorize PKCE S256 授权确认页（兼容 loopback 与 verdor://oauth/callback）
+        ├── PairingHashBanner.tsx     # 检测并展示 URL #vhubn_* 一次性节点配对链接横幅（支持一键桌面端唤起与复制兜底）
         └── QrMatrixSvg.tsx           # 基于 uqr 的 TOTP 二维码纯 SVG 渲染组件
 ```
 
@@ -36,7 +38,7 @@ web/
 | 调整登录、注册、TOTP/Passkey/恢复码流转 | `src/components/AuthScreen.tsx` | 区分 `credentials` / `mfa_verify` / `mfa_enroll` / `recovery_codes` |
 | 修改节点列表、配对链接签发与一键轮换 | `src/components/ConsoleDashboard.tsx` | 覆盖 `nodes` / `oauth` / `security` 三个页签 |
 | 调整桌面端/CLI/移动端 OAuth2 授权确认 | `src/components/OAuthConsentCard.tsx` | 校验 `response_type=code`、`client_id` 与 `code_challenge_method=S256` |
-| 修改一次性配对链接 `#vhubn_` 提取策略 | `src/App.tsx`、`src/components/PairingHashBanner.tsx` | 提取后立即 `history.replaceState` 抹除地址栏片段 |
+| 修改一次性配对链接 `#vhubn_` 提取与魔术地址唤起策略 | `src/App.tsx`、`src/lib/magicLink.ts`、`src/components/PairingHashBanner.tsx` | 提取后立即 `history.replaceState` 抹除地址栏片段；点击按需拼装 `verdor://hub/pair` 且保留复制兜底 |
 | 修改构建输出目录或本地开发代理 | `vite.config.ts` | 输出至 `../internal/webui/dist`；本地代理 `/verdor.hub.v1.` 与 `/healthz` |
 
 ## 约定

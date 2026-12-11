@@ -13,6 +13,7 @@
 import React from 'react';
 import { ArrowRight, ArrowUpRight, Check, CheckCircle2, ShieldAlert, ShieldCheck, X } from 'lucide-react';
 import { hubApi, type UserProfile } from '../api/hub';
+import { isVerdorSchemeUrl } from '../lib/magicLink';
 
 // ==============================
 // 导出 OAuth2 授权请求参数与解析入口
@@ -106,6 +107,8 @@ export const OAuthConsentCard: React.FC<OAuthConsentCardProps> = ({
   const [redirectTo, setRedirectTo] = React.useState('');
 
   const hostLabel = typeof window !== 'undefined' ? window.location.host : 'verdor-hub';
+  const isCustomSchemeRedirect = isVerdorSchemeUrl(params.redirectUri);
+  const isCustomSchemeTarget = isVerdorSchemeUrl(redirectTo);
 
   const validationError = React.useMemo(() => {
     if (params.responseType !== 'code') {
@@ -224,11 +227,16 @@ export const OAuthConsentCard: React.FC<OAuthConsentCardProps> = ({
       >
         <div className="min-w-0 flex-1">
           <div className="mb-0.5" style={{ color: 'var(--text-muted)' }}>
-            本机回调地址
+            {isCustomSchemeRedirect ? '客户端协议回调地址' : '本机回调地址'}
           </div>
           <div className="mono select-text break-all" style={{ color: 'var(--text-primary)' }}>
             {params.redirectUri || '—'}
           </div>
+          {isCustomSchemeRedirect && (
+            <div className="mt-1 text-[11px]" style={{ color: 'var(--text-muted)' }}>
+              授权后将自动唤起并返回幽篁客户端
+            </div>
+          )}
         </div>
         <div className="shrink-0 text-right">
           <div className="mb-0.5" style={{ color: 'var(--text-muted)' }}>
@@ -290,13 +298,17 @@ export const OAuthConsentCard: React.FC<OAuthConsentCardProps> = ({
         >
           <div className="flex items-center gap-1.5 font-semibold" style={{ color: 'var(--accent)' }}>
             <CheckCircle2 className="h-4 w-4" />
-            <span>授权已签发，正在跳回客户端…</span>
+            <span>
+              {isCustomSchemeTarget ? '授权已签发，正在唤起幽篁客户端…' : '授权已签发，正在跳回客户端…'}
+            </span>
           </div>
           <p style={{ color: 'var(--text-secondary)' }}>
-            若浏览器未自动切回您的应用，请点击下方按钮完成回传：
+            {isCustomSchemeTarget
+              ? '若浏览器弹出外部应用确认框请点击允许；若未自动切回，请点击下方按钮重试：'
+              : '若浏览器未自动切回您的应用，请点击下方按钮完成回传：'}
           </p>
           <a href={redirectTo} className="hub-btn-primary inline-flex no-underline" style={{ height: '32px', fontSize: '12.5px' }}>
-            <span>打开回调链接</span>
+            <span>{isCustomSchemeTarget ? '再次打开幽篁客户端' : '打开回调链接'}</span>
             <ArrowUpRight className="h-3.5 w-3.5" />
           </a>
         </div>
