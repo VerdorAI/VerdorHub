@@ -343,7 +343,7 @@ func TestCORSPreflightAllowAndDeny(t *testing.T) {
 		t.Fatalf("expected exact origin echo, got %q", got)
 	}
 	allowHeaders := respAllow.Header.Get("Access-Control-Allow-Headers")
-	for _, h := range []string{"Authorization", "Content-Type", "Connect-Protocol-Version", "Connect-Timeout-Ms"} {
+	for _, h := range []string{"Authorization", "Content-Type", "Connect-Protocol-Version", "Connect-Timeout-Ms", "X-Verdor-Locale"} {
 		if !strings.Contains(allowHeaders, h) {
 			t.Fatalf("Access-Control-Allow-Headers missing %q: %q", h, allowHeaders)
 		}

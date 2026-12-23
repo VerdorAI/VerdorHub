@@ -13,7 +13,7 @@ import (
 // CORS 响应头与预检缓存常量（依据 runbook/0001 §2.4 锁定 Connect-Protocol-Version 放行列表）。
 const (
 	corsAllowMethods  = "GET, POST, OPTIONS"
-	corsAllowHeaders  = "Authorization, Content-Type, Connect-Protocol-Version, Connect-Timeout-Ms"
+	corsAllowHeaders  = "Authorization, Content-Type, Connect-Protocol-Version, Connect-Timeout-Ms, X-Verdor-Locale"
 	corsExposeHeaders = "Connect-Protocol-Version, Grpc-Status, Grpc-Message"
 	corsMaxAgeSeconds = "600"
 )
@@ -22,7 +22,7 @@ const (
 //
 // 当 allowedOrigins 为空时仅允许同源请求，所有跨域 OPTIONS 预检返回 403 Forbidden 且不下发任何 Access-Control-Allow-* 头；
 // 命中白名单的跨域请求精准回显该 Origin，并放行 Connect Protocol v1 所需的 Authorization、Content-Type、
-// Connect-Protocol-Version 与 Connect-Timeout-Ms 请求头。
+// Connect-Protocol-Version、Connect-Timeout-Ms 与 X-Verdor-Locale 请求头。
 func NewCORSMiddleware(allowedOrigins []string, next http.Handler) http.Handler {
 	allowSet := make(map[string]struct{}, len(allowedOrigins))
 	for _, raw := range allowedOrigins {
