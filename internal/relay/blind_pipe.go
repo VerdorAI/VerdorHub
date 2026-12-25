@@ -160,6 +160,11 @@ func pipeWebSocketsWithOptions(
 		defer cancel()
 		if err := writeBinaryLoop(pipeCtx, sessionID, contracts.RelaySideClient, daemonConn, clientState, daemonState, c2dCh, opts, tap); err != nil {
 			recordErr(err)
+			return
+		}
+		if clientState.gracefullyClosing.Load() && pipeCtx.Err() == nil {
+			daemonState.gracefullyClosing.Store(true)
+			gracefulClosePeer(daemonConn, opts.gracefulDrainTimeout, cancel)
 		}
 	}()
 
@@ -179,6 +184,11 @@ func pipeWebSocketsWithOptions(
 		defer cancel()
 		if err := writeBinaryLoop(pipeCtx, sessionID, contracts.RelaySideDaemon, clientConn, daemonState, clientState, d2cCh, opts, tap); err != nil {
 			recordErr(err)
+			return
+		}
+		if daemonState.gracefullyClosing.Load() && pipeCtx.Err() == nil {
+			clientState.gracefullyClosing.Store(true)
+			gracefulClosePeer(clientConn, opts.gracefulDrainTimeout, cancel)
 		}
 	}()
 
@@ -457,6 +467,17 @@ func isGracefulWSClose(err error) bool {
 	default:
 		return false
 	}
+}
+
+// gracefulClosePeer 在本侧写队列冲刷完毕后向对端发送规范的 WebSocket StatusNormalClosure 帧，
+// 避免在 cancel() 触发 setupReadTimeout 后跳过 Close 握手直接硬断开底层连接。
+func gracefulClosePeer(dst *websocket.Conn, timeout time.Duration, cancel context.CancelFunc) {
+	if dst == nil {
+		return
+	}
+	timer := time.AfterFunc(timeout, cancel)
+	defer timer.Stop()
+	_ = dst.Close(websocket.StatusNormalClosure, "relay closed")
 }
 
 // closeBothConns 并发优雅关闭双侧 WebSocket 连接，确保所有协程退出前无悬挂句柄。

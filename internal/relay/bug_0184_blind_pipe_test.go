@@ -28,144 +28,38 @@ import (
 func TestBug0184_BlindPipeSurvivesSlowReceiverAcrossMultipleHeartbeats(t *testing.T) {
 	baseGoroutines := runtime.NumGoroutine()
 
-	pipeDone := make(chan error, 1)
-	var (
-		mu         sync.Mutex
-		clientSrv  *websocket.Conn
-		daemonSrv  *websocket.Conn
-		readyOnce  sync.Once
-		bothLinked = make(chan struct{})
+	// 在服务端 Listener 层仅对首个接入的 /client 连接注入可暂停下行写门控，
+	// 规避 Linux loopback 4 MiB tcp_wmem / SetReadBuffer(4096) SWS 零窗口差异，
+	// 跨平台 100% 确定性地在 Hub -> Client 方向制造真实写锁占用与有界队列满载背压，
+	// 同时保持 Client -> Hub 上行 Read 完全畅通。
+	clientGate := &writeGate{}
+	srv, pipeDone, bothLinked := startBug0184PipeServer(
+		t,
+		"sess-bug-0184-backpressure",
+		256*1024,
+		50*time.Millisecond,
+		relayPipeOptions{queueDepth: 8, writeTimeout: 3 * time.Second, gracefulDrainTimeout: 2 * time.Second},
+		clientGate,
 	)
-
-	tryStartPipe := func() {
-		mu.Lock()
-		c, d := clientSrv, daemonSrv
-		mu.Unlock()
-		if c != nil && d != nil {
-			readyOnce.Do(func() {
-				close(bothLinked)
-				go func() {
-					pipeDone <- pipeWebSocketsWithOptions(
-						context.Background(),
-						"sess-bug-0184-backpressure",
-						c,
-						d,
-						256*1024,
-						50*time.Millisecond, // 高频心跳（每 50ms 巡检一次）
-						nil,
-						relayPipeOptions{
-							queueDepth:           8,
-							writeTimeout:         3 * time.Second,
-							gracefulDrainTimeout: 2 * time.Second,
-						},
-					)
-				}()
-			})
-		}
-	}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		mu.Lock()
-		if r.URL.Path == "/client" {
-			clientSrv = conn
-		} else {
-			daemonSrv = conn
-		}
-		mu.Unlock()
-		tryStartPipe()
-		<-r.Context().Done()
-	}))
 	defer srv.Close()
-
-	// 在真实 TCP 代理上对 client 接收方向施加人工背压（暂停转发 Hub -> Client TCP 字节流 260ms，跨越 >5 个心跳周期），
-	// 同时保持 Client -> Hub 上行畅通，模拟下行蜂窝拥塞而连接依然存活的真实场景。
-	var pauseDownstream atomic.Bool
-	proxyLn, err := net.Listen("tcp", "127.0.0.1:0")
-	if err != nil {
-		t.Fatalf("listen tcp proxy failed: %v", err)
-	}
-	defer proxyLn.Close()
-
-	upstreamAddr := strings.TrimPrefix(srv.URL, "http://")
-	go func() {
-		for {
-			downConn, acceptErr := proxyLn.Accept()
-			if acceptErr != nil {
-				return
-			}
-			go func(dc net.Conn) {
-				defer dc.Close()
-				uc, dialErr := net.Dial("tcp", upstreamAddr)
-				if dialErr != nil {
-					return
-				}
-				defer uc.Close()
-				if tc, ok := dc.(*net.TCPConn); ok {
-					_ = tc.SetWriteBuffer(4096)
-				}
-				if tc, ok := uc.(*net.TCPConn); ok {
-					_ = tc.SetReadBuffer(4096)
-				}
-
-				var wg sync.WaitGroup
-				wg.Add(2)
-				// Client -> Hub 上行不阻塞（Pong 可随时送回 Hub）；半关闭透传 FIN 避免测试收尾空等 5s 握手超时。
-				go func() {
-					defer wg.Done()
-					_, _ = io.Copy(uc, dc)
-					if tc, ok := uc.(*net.TCPConn); ok {
-						_ = tc.CloseWrite()
-					}
-				}()
-				// Hub -> Client 下行在 pauseDownstream=true 时模拟慢接收端 TCP 零窗口背压。
-				go func() {
-					defer wg.Done()
-					defer func() {
-						if tc, ok := dc.(*net.TCPConn); ok {
-							_ = tc.CloseWrite()
-						}
-					}()
-					buf := make([]byte, 2048)
-					for {
-						if pauseDownstream.Load() {
-							time.Sleep(10 * time.Millisecond)
-							continue
-						}
-						n, rerr := uc.Read(buf)
-						if n > 0 {
-							if _, werr := dc.Write(buf[:n]); werr != nil {
-								return
-							}
-						}
-						if rerr != nil {
-							return
-						}
-					}
-				}()
-				wg.Wait()
-			}(downConn)
-		}
-	}()
 
 	ctx, cancel := context.WithTimeout(context.Background(), 8*time.Second)
 	defer cancel()
 
-	clientWS := dialWS(t, ctx, "ws://"+proxyLn.Addr().String()+"/client")
+	wsAddr := strings.TrimPrefix(srv.URL, "http://")
+	clientWS := dialWS(t, ctx, "ws://"+wsAddr+"/client")
 	defer clientWS.CloseNow()
 	clientWS.SetReadLimit(256 * 1024)
 
-	daemonWS := dialWS(t, ctx, "ws://"+upstreamAddr+"/daemon")
+	daemonWS := dialWS(t, ctx, "ws://"+wsAddr+"/daemon")
 	defer daemonWS.CloseNow()
 	daemonWS.SetReadLimit(256 * 1024)
 
 	<-bothLinked
 
-	// 开启下行背压，随后由 Daemon 连续推送 20 帧 32 KiB 密文块（总计 640 KiB，足以填满内核 TCP 缓冲与管道有界队列）。
-	pauseDownstream.Store(true)
+	// 开启下行写门控，随后由 Daemon 连续推送 20 帧 32 KiB 密文块，确定性阻塞 Hub -> Client 写入并填满有界队列。
+	clientGate.Pause()
+	defer clientGate.Resume()
 	const (
 		frameCount = 20
 		frameBytes = 32 * 1024
@@ -179,11 +73,11 @@ func TestBug0184_BlindPipeSurvivesSlowReceiverAcrossMultipleHeartbeats(t *testin
 				return
 			}
 		}
-		// 紧随最后一帧发起优雅关闭，验证管道冲刷全部在途尾帧后才关闭对端。
+		// 紧随最后一帧发起优雅关闭，验证管道冲刷全部在途尾帧后再向对端发送 StatusNormalClosure。
 		sendErrCh <- daemonWS.Close(websocket.StatusNormalClosure, "stream complete")
 	}()
 
-	// 维持下行拥塞 260ms（跨越 5 个以上 50ms 心跳周期），期间 Client 持续保持读循环以响应任何控制帧。
+	// 维持下行写背压 260ms（跨越 5 个以上 50ms 心跳周期），期间 Client 持续保持读循环以响应任何控制帧。
 	received := make([][]byte, 0, frameCount)
 	readDone := make(chan error, 1)
 	go func() {
@@ -205,8 +99,12 @@ func TestBug0184_BlindPipeSurvivesSlowReceiverAcrossMultipleHeartbeats(t *testin
 	}()
 
 	time.Sleep(260 * time.Millisecond)
-	pauseDownstream.Store(false)
+	blocked := clientGate.blockedWrites.Load()
+	clientGate.Resume()
 
+	if blocked == 0 {
+		t.Fatalf("expected Hub->Client write path to hit backpressure during pause")
+	}
 	if err := <-sendErrCh; err != nil {
 		t.Fatalf("daemon burst send failed under backpressure: %v", err)
 	}
@@ -219,7 +117,10 @@ func TestBug0184_BlindPipeSurvivesSlowReceiverAcrossMultipleHeartbeats(t *testin
 		}
 	}
 
-	_ = clientWS.Close(websocket.StatusNormalClosure, "client done")
+	// 验证对端随后收到规范 StatusNormalClosure 握手，而非硬断连接。
+	if _, _, closeErr := clientWS.Read(ctx); websocket.CloseStatus(closeErr) != websocket.StatusNormalClosure {
+		t.Fatalf("expected StatusNormalClosure after graceful drain, got %v", closeErr)
+	}
 	select {
 	case perr := <-pipeDone:
 		if perr != nil {
@@ -230,7 +131,6 @@ func TestBug0184_BlindPipeSurvivesSlowReceiverAcrossMultipleHeartbeats(t *testin
 	}
 
 	srv.Close()
-	_ = proxyLn.Close()
 	waitForCondition(t, 2*time.Second, func() bool {
 		return runtime.NumGoroutine() <= baseGoroutines+4
 	})
@@ -239,55 +139,14 @@ func TestBug0184_BlindPipeSurvivesSlowReceiverAcrossMultipleHeartbeats(t *testin
 // TestBug0184_BlindPipeReapsSilentBlackholedPeer 验证当单侧连接彻底黑洞失联（既不发数据也不响应 Ping）时，
 // 空闲心跳仍能在预期超时内精准判定死链并回收全部协程与连接句柄。
 func TestBug0184_BlindPipeReapsSilentBlackholedPeer(t *testing.T) {
-	pipeDone := make(chan error, 1)
-	var (
-		mu        sync.Mutex
-		clientSrv *websocket.Conn
-		daemonSrv *websocket.Conn
-		started   sync.Once
+	srv, pipeDone, _ := startBug0184PipeServer(
+		t,
+		"sess-bug-0184-dead-peer",
+		64*1024,
+		80*time.Millisecond,
+		relayPipeOptions{queueDepth: 4, writeTimeout: 300 * time.Millisecond, gracefulDrainTimeout: 200 * time.Millisecond},
+		nil,
 	)
-
-	maybeRun := func() {
-		mu.Lock()
-		c, d := clientSrv, daemonSrv
-		mu.Unlock()
-		if c != nil && d != nil {
-			started.Do(func() {
-				go func() {
-					pipeDone <- pipeWebSocketsWithOptions(
-						context.Background(),
-						"sess-bug-0184-dead-peer",
-						c,
-						d,
-						64*1024,
-						80*time.Millisecond,
-						nil,
-						relayPipeOptions{
-							queueDepth:           4,
-							writeTimeout:         300 * time.Millisecond,
-							gracefulDrainTimeout: 200 * time.Millisecond,
-						},
-					)
-				}()
-			})
-		}
-	}
-
-	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		conn, err := websocket.Accept(w, r, nil)
-		if err != nil {
-			return
-		}
-		mu.Lock()
-		if r.URL.Path == "/client" {
-			clientSrv = conn
-		} else {
-			daemonSrv = conn
-		}
-		mu.Unlock()
-		maybeRun()
-		<-r.Context().Done()
-	}))
 	defer srv.Close()
 
 	// 为 Client 端套一层黑洞 TCP 代理：握手后黑洞化双向字节（模拟 NAT 表项静默蒸发 / 半开死连接）。
@@ -387,4 +246,140 @@ func TestBug0184_ShouldPingSideSkipsOutboundBurstAndPeerBackpressure(t *testing.
 	if shouldPingSide(client, daemon, 0, idleAfter, 25*time.Millisecond, 25*time.Millisecond) {
 		t.Fatalf("expected recent outbound write within burst cooldown to suppress ping")
 	}
+}
+
+func startBug0184PipeServer(
+	t *testing.T,
+	sessionID string,
+	maxFrameBytes int64,
+	heartbeat time.Duration,
+	opts relayPipeOptions,
+	clientGate *writeGate,
+) (*httptest.Server, <-chan error, <-chan struct{}) {
+	t.Helper()
+	pipeDone := make(chan error, 1)
+	bothLinked := make(chan struct{})
+	var (
+		mu        sync.Mutex
+		clientSrv *websocket.Conn
+		daemonSrv *websocket.Conn
+		readyOnce sync.Once
+	)
+	tryStart := func() {
+		mu.Lock()
+		c, d := clientSrv, daemonSrv
+		mu.Unlock()
+		if c != nil && d != nil {
+			readyOnce.Do(func() {
+				close(bothLinked)
+				go func() {
+					pipeDone <- pipeWebSocketsWithOptions(context.Background(), sessionID, c, d, maxFrameBytes, heartbeat, nil, opts)
+				}()
+			})
+		}
+	}
+	handler := http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		conn, err := websocket.Accept(w, r, nil)
+		if err != nil {
+			return
+		}
+		mu.Lock()
+		if r.URL.Path == "/client" {
+			clientSrv = conn
+		} else {
+			daemonSrv = conn
+		}
+		mu.Unlock()
+		tryStart()
+		<-r.Context().Done()
+	})
+	if clientGate == nil {
+		return httptest.NewServer(handler), pipeDone, bothLinked
+	}
+	rawLn, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen gated server failed: %v", err)
+	}
+	srv := httptest.NewUnstartedServer(handler)
+	srv.Listener = &firstConnGatedListener{Listener: rawLn, gate: clientGate}
+	srv.Start()
+	return srv, pipeDone, bothLinked
+}
+
+type writeGate struct {
+	mu            sync.Mutex
+	paused        bool
+	resumeCh      chan struct{}
+	blockedWrites atomic.Int64
+}
+
+func (g *writeGate) Pause() {
+	g.mu.Lock()
+	if !g.paused {
+		g.paused = true
+		g.resumeCh = make(chan struct{})
+	}
+	g.mu.Unlock()
+}
+
+func (g *writeGate) Resume() {
+	g.mu.Lock()
+	if g.paused {
+		g.paused = false
+		close(g.resumeCh)
+	}
+	g.mu.Unlock()
+}
+
+func (g *writeGate) wait(connClosed <-chan struct{}) error {
+	g.mu.Lock()
+	if !g.paused {
+		g.mu.Unlock()
+		return nil
+	}
+	ch := g.resumeCh
+	g.mu.Unlock()
+	g.blockedWrites.Add(1)
+	select {
+	case <-ch:
+		return nil
+	case <-connClosed:
+		return net.ErrClosed
+	}
+}
+
+type gatedWriteConn struct {
+	net.Conn
+	gate      *writeGate
+	closed    chan struct{}
+	closeOnce sync.Once
+}
+
+func (c *gatedWriteConn) Write(p []byte) (int, error) {
+	if err := c.gate.wait(c.closed); err != nil {
+		return 0, err
+	}
+	return c.Conn.Write(p)
+}
+
+func (c *gatedWriteConn) Close() error {
+	c.closeOnce.Do(func() { close(c.closed) })
+	return c.Conn.Close()
+}
+
+type firstConnGatedListener struct {
+	net.Listener
+	gate    *writeGate
+	wrapped atomic.Bool
+}
+
+func (l *firstConnGatedListener) Accept() (net.Conn, error) {
+	conn, err := l.Listener.Accept()
+	if err != nil {
+		return nil, err
+	}
+	if l.wrapped.CompareAndSwap(false, true) {
+		return &gatedWriteConn{Conn: conn, gate: l.gate, closed: make(chan struct{})}, nil
+	}
+	return conn, nil
 }
