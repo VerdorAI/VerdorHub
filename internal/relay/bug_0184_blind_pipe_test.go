@@ -113,14 +113,22 @@ func TestBug0184_BlindPipeSurvivesSlowReceiverAcrossMultipleHeartbeats(t *testin
 
 				var wg sync.WaitGroup
 				wg.Add(2)
-				// Client -> Hub 上行不阻塞（Pong 可随时送回 Hub）。
+				// Client -> Hub 上行不阻塞（Pong 可随时送回 Hub）；半关闭透传 FIN 避免测试收尾空等 5s 握手超时。
 				go func() {
 					defer wg.Done()
 					_, _ = io.Copy(uc, dc)
+					if tc, ok := uc.(*net.TCPConn); ok {
+						_ = tc.CloseWrite()
+					}
 				}()
 				// Hub -> Client 下行在 pauseDownstream=true 时模拟慢接收端 TCP 零窗口背压。
 				go func() {
 					defer wg.Done()
+					defer func() {
+						if tc, ok := dc.(*net.TCPConn); ok {
+							_ = tc.CloseWrite()
+						}
+					}()
 					buf := make([]byte, 2048)
 					for {
 						if pauseDownstream.Load() {
@@ -352,5 +360,31 @@ func TestBug0184_BlindPipeReapsSilentBlackholedPeer(t *testing.T) {
 		}
 	case <-time.After(2 * time.Second):
 		t.Fatalf("blackholed silent peer was not reaped within timeout")
+	}
+}
+
+// TestBug0184_ShouldPingSideSkipsOutboundBurstAndPeerBackpressure 验证空闲心跳判定严格避让出站队列未清空、
+// 对端读背压及突发写冷却窗，防止 Ping 的 setupWriteTimeout 在内核发送缓冲满载时误杀健康连接。
+func TestBug0184_ShouldPingSideSkipsOutboundBurstAndPeerBackpressure(t *testing.T) {
+	base := time.Now().UnixNano()
+	idleAfter := base + int64(50*time.Millisecond)
+	client := newRelaySideActivity(base)
+	daemon := newRelaySideActivity(base)
+
+	if !shouldPingSide(client, daemon, 0, idleAfter, 25*time.Millisecond, 25*time.Millisecond) {
+		t.Fatalf("expected idle peer with empty outbound queue to be pingable")
+	}
+	if shouldPingSide(client, daemon, 3, idleAfter, 25*time.Millisecond, 25*time.Millisecond) {
+		t.Fatalf("expected non-empty outbound queue to suppress ping")
+	}
+	daemon.readBackpressured.Store(true)
+	if shouldPingSide(client, daemon, 0, idleAfter, 25*time.Millisecond, 25*time.Millisecond) {
+		t.Fatalf("expected peer read backpressure to suppress ping on slow receiver")
+	}
+	daemon.readBackpressured.Store(false)
+
+	client.lastWriteNano.Store(idleAfter - int64(5*time.Millisecond))
+	if shouldPingSide(client, daemon, 0, idleAfter, 25*time.Millisecond, 25*time.Millisecond) {
+		t.Fatalf("expected recent outbound write within burst cooldown to suppress ping")
 	}
 }

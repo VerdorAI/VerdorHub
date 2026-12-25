@@ -53,17 +53,19 @@ func (o relayPipeOptions) withDefaults() relayPipeOptions {
 	return o
 }
 
-// relaySideActivity 记录单侧 WebSocket 连接的收包活跃时间戳与在途写/背压状态（BUG 0184）。
+// relaySideActivity 记录单侧 WebSocket 连接的收发活跃时间戳与在途写/背压状态（BUG 0184）。
 type relaySideActivity struct {
-	lastActivityNano   atomic.Int64 // 最近一次收到入站帧或完成 Pong 的 UnixNano 时间戳
-	writing            atomic.Bool  // 当前是否正持有该侧连接执行 dst.Write
-	readBackpressured  atomic.Bool  // 该侧 src.Read 是否因对端慢写满队列而短暂背压挂起
-	gracefullyClosing  atomic.Bool  // 该侧是否已收到 StatusNormalClosure / StatusGoingAway
+	lastActivityNano  atomic.Int64 // 最近一次收到入站帧或完成 Pong 的 UnixNano 时间戳
+	lastWriteNano     atomic.Int64 // 最近一次开始或完成出站帧写入的 UnixNano 时间戳
+	writing           atomic.Bool  // 当前是否正持有该侧连接执行 dst.Write
+	readBackpressured atomic.Bool  // 该侧 src.Read 是否因对端慢写满队列而短暂背压挂起
+	gracefullyClosing atomic.Bool  // 该侧是否已收到 StatusNormalClosure / StatusGoingAway
 }
 
 func newRelaySideActivity(nowNano int64) *relaySideActivity {
 	s := &relaySideActivity{}
 	s.lastActivityNano.Store(nowNano)
+	s.lastWriteNano.Store(nowNano)
 	return s
 }
 
@@ -185,7 +187,7 @@ func pipeWebSocketsWithOptions(
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if err := runPipeHeartbeat(pipeCtx, clientConn, daemonConn, clientState, daemonState, heartbeat); err != nil {
+			if err := runPipeHeartbeat(pipeCtx, clientConn, daemonConn, clientState, daemonState, d2cCh, c2dCh, heartbeat); err != nil {
 				recordErr(err)
 				cancel()
 			}
@@ -281,10 +283,12 @@ func writeBinaryLoop(
 					frameDeadline = drainDeadline
 				}
 			}
+			dstState.lastWriteNano.Store(now.UnixNano())
 			dstState.writing.Store(true)
 			writeCtx, writeCancel := context.WithDeadline(ctx, frameDeadline)
 			err := dst.Write(writeCtx, websocket.MessageBinary, payload)
 			writeCancel()
+			dstState.lastWriteNano.Store(time.Now().UnixNano())
 			dstState.writing.Store(false)
 			if err != nil {
 				return err
@@ -293,13 +297,20 @@ func writeBinaryLoop(
 	}
 }
 
-// runPipeHeartbeat 按固定间隔检查双侧空闲态，仅对空闲且未处于活跃写/背压中的一侧发送协议层 Ping 保活。
+// runPipeHeartbeat 按固定间隔检查双侧空闲态，仅对空闲且未处于活跃写/出站背压中的一侧发送协议层 Ping 保活。
+//
+// 关键防误杀约束（BUG 0184）：
+// coder/websocket 的 Conn.Ping 内部调用 writeControl -> setupWriteTimeout(pingCtx)，若该侧 TCP 发送缓冲已因
+// 突发帧流接近写满而使 opPing 阻塞超时，setupWriteTimeout 会直接硬关闭底层连接。因此必须在写突发、队列非空、
+// 对端读背压或刚完成出站写的冷却窗内跳过 Ping，让单帧 writeTimeout 接管背压保护。
 func runPipeHeartbeat(
 	ctx context.Context,
 	clientConn *websocket.Conn,
 	daemonConn *websocket.Conn,
 	clientState *relaySideActivity,
 	daemonState *relaySideActivity,
+	toClientCh <-chan []byte,
+	toDaemonCh <-chan []byte,
 	interval time.Duration,
 ) error {
 	ticker := time.NewTicker(interval)
@@ -307,6 +318,7 @@ func runPipeHeartbeat(
 
 	pingTimeout := computeRelayPingTimeout(interval)
 	idleThreshold := interval / 2
+	writeBurstCooldown := computeRelayWriteBurstCooldown(interval)
 
 	for {
 		select {
@@ -314,8 +326,8 @@ func runPipeHeartbeat(
 			return nil
 		case <-ticker.C:
 			nowNano := time.Now().UnixNano()
-			pingClient := shouldPingSide(clientState, nowNano, idleThreshold)
-			pingDaemon := shouldPingSide(daemonState, nowNano, idleThreshold)
+			pingClient := shouldPingSide(clientState, daemonState, len(toClientCh), nowNano, idleThreshold, writeBurstCooldown)
+			pingDaemon := shouldPingSide(daemonState, clientState, len(toDaemonCh), nowNano, idleThreshold, writeBurstCooldown)
 			if !pingClient && !pingDaemon {
 				continue
 			}
@@ -331,8 +343,8 @@ func runPipeHeartbeat(
 				go func() {
 					defer pingWG.Done()
 					if err := clientConn.Ping(pingCtx); err != nil {
-						// 若 Ping 期间恰逢写协程抢占 writeFrameMu 或已收到新入站帧，则交由写超时接管而非误判死链。
-						if clientState.writing.Load() || clientState.readBackpressured.Load() || clientState.lastActivityNano.Load() > nowNano {
+						// 若 Ping 期间恰逢写协程突发发帧、对端产生背压或已收到新入站帧，则交由写超时接管而非误判死链。
+						if shouldSuppressPingError(clientState, daemonState, len(toClientCh), nowNano) {
 							return
 						}
 						clientErr = err
@@ -346,7 +358,7 @@ func runPipeHeartbeat(
 				go func() {
 					defer pingWG.Done()
 					if err := daemonConn.Ping(pingCtx); err != nil {
-						if daemonState.writing.Load() || daemonState.readBackpressured.Load() || daemonState.lastActivityNano.Load() > nowNano {
+						if shouldSuppressPingError(daemonState, clientState, len(toDaemonCh), nowNano) {
 							return
 						}
 						daemonErr = err
@@ -371,14 +383,53 @@ func runPipeHeartbeat(
 	}
 }
 
-func shouldPingSide(state *relaySideActivity, nowNano int64, idleThreshold time.Duration) bool {
-	if state.writing.Load() || state.readBackpressured.Load() || state.gracefullyClosing.Load() {
+func shouldPingSide(
+	side *relaySideActivity,
+	peer *relaySideActivity,
+	outboundQueueLen int,
+	nowNano int64,
+	idleThreshold time.Duration,
+	writeBurstCooldown time.Duration,
+) bool {
+	if side.writing.Load() ||
+		outboundQueueLen > 0 ||
+		peer.readBackpressured.Load() ||
+		side.readBackpressured.Load() ||
+		side.gracefullyClosing.Load() ||
+		peer.gracefullyClosing.Load() {
 		return false
 	}
-	if idleThreshold > 0 && nowNano-state.lastActivityNano.Load() < int64(idleThreshold) {
+	if writeBurstCooldown > 0 && nowNano-side.lastWriteNano.Load() < int64(writeBurstCooldown) {
+		return false
+	}
+	if idleThreshold > 0 && nowNano-side.lastActivityNano.Load() < int64(idleThreshold) {
 		return false
 	}
 	return true
+}
+
+func shouldSuppressPingError(
+	side *relaySideActivity,
+	peer *relaySideActivity,
+	outboundQueueLen int,
+	pingStartedNano int64,
+) bool {
+	return side.writing.Load() ||
+		outboundQueueLen > 0 ||
+		peer.readBackpressured.Load() ||
+		side.readBackpressured.Load() ||
+		side.gracefullyClosing.Load() ||
+		peer.gracefullyClosing.Load() ||
+		side.lastActivityNano.Load() > pingStartedNano ||
+		side.lastWriteNano.Load() > pingStartedNano
+}
+
+func computeRelayWriteBurstCooldown(interval time.Duration) time.Duration {
+	cooldown := interval / 2
+	if cooldown > 2*time.Second {
+		return 2 * time.Second
+	}
+	return cooldown
 }
 
 func computeRelayPingTimeout(interval time.Duration) time.Duration {
