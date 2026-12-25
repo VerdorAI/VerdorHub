@@ -14,13 +14,14 @@
 // # 控制通道与代际围栏
 //
 //   - Daemon 连入 /bridge/v1/relay/daemon/control 后须在 [DefaultRegisterTimeout]（10s）内发送
-//     register_control 帧（含 32 字节 Curve25519 公钥），核验落库后回复 register_ack；
+//     register_control 帧（含 32 字节 Curve25519 公钥及可选候选直连元数据），核验落库后回复 register_ack；
+//     在线期间可通过 endpoints_updated 帧增量刷新内存态直连候选元数据（离线即清空，绝不落盘）；
 //   - [DaemonControlHub] 为每个 (user_id, daemon_id) 维护单调递增 conn_gen 围栏，旧连接延迟退出时绝不误标节点离线；
 //   - 在 10s 注册窗口内同步将连接登记至 pending 表，封堵令牌吊销的 TOCTOU 窗口。
 //
 // # 票据状态机与 1:1 盲转发
 //
-//   - [TicketBroker.IssuePair] 校验单账号并发隧道配额（默认 [DefaultMaxTunnelsPerAccount] = 16）并签发 30s 一次性双侧票据；
+//   - [TicketBroker.IssuePair] 校验单账号并发隧道配额（默认 [DefaultMaxTunnelsPerAccount] = 32）并签发 30s 一次性双侧票据；
 //   - 支持 Client 与 Daemon 任意先后到达，一侧先到后最多等待 [DefaultPairTimeout]（15s），超时以关闭码 4408 断开；
 //   - 数据面仅转发 Binary WebSocket 帧（单帧上限 [DefaultMaxFrameBytes] = 4 MiB），遇到 Text 帧立即以
 //     StatusUnsupportedData 拒绝，并通过纯协议层 Ping（默认 20s）保活，绝不注入任何应用层字节。

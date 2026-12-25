@@ -447,6 +447,10 @@ func (h *NodeDirectoryRPCHandler) ListMyNodes(
 			Online:             n.Online,
 			LastSeenUnixMs:     n.LastSeenAtMs,
 			RelayTokenId:       n.RelayTokenID,
+			DirectEndpoints:    toProtoDirectEndpoints(n.DirectEndpoints),
+			DirectCertSha256:   n.DirectCertSHA256,
+			DirectMetaTsMs:     n.DirectMetaTsMs,
+			DirectMetaSig:      n.DirectMetaSig,
 		})
 	}
 	return connect.NewResponse(&hubv1.ListMyNodesResponse{Nodes: out}), nil
@@ -567,6 +571,20 @@ func toProtoRelayTokenInfo(t contracts.RelayToken) *hubv1.RelayTokenInfo {
 		RevokedAtMs:  t.RevokedAtMs,
 		LastUsedAtMs: t.LastUsedAtMs,
 	}
+}
+
+func toProtoDirectEndpoints(src []contracts.DirectEndpointHint) []*hubv1.DirectEndpointHint {
+	if len(src) == 0 {
+		return nil
+	}
+	out := make([]*hubv1.DirectEndpointHint, 0, len(src))
+	for _, ep := range src {
+		out = append(out, &hubv1.DirectEndpointHint{
+			Kind: ep.Kind,
+			Addr: ep.Addr,
+		})
+	}
+	return out
 }
 
 // ==============================

@@ -96,6 +96,10 @@ func (s *Service) ListMyNodes(ctx context.Context, userID string) ([]contracts.N
 			if snap.RelayTokenID != "" {
 				view.RelayTokenID = snap.RelayTokenID
 			}
+			view.DirectEndpoints = cloneDirectEndpoints(snap.DirectEndpoints)
+			view.DirectCertSHA256 = snap.DirectCertSHA256
+			view.DirectMetaTsMs = snap.DirectMetaTsMs
+			view.DirectMetaSig = cloneBytes(snap.DirectMetaSig)
 		}
 
 		view.PubKeyFingerprint = contracts.FormatPubKeyFingerprint(view.DaemonStaticPubKey)
@@ -117,6 +121,10 @@ func (s *Service) ListMyNodes(ctx context.Context, userID string) ([]contracts.N
 			Online:             true,
 			LastSeenAtMs:       snap.LastSeenAtMs,
 			RelayTokenID:       snap.RelayTokenID,
+			DirectEndpoints:    cloneDirectEndpoints(snap.DirectEndpoints),
+			DirectCertSHA256:   snap.DirectCertSHA256,
+			DirectMetaTsMs:     snap.DirectMetaTsMs,
+			DirectMetaSig:      cloneBytes(snap.DirectMetaSig),
 		})
 	}
 
@@ -189,6 +197,15 @@ func cloneBytes(src []byte) []byte {
 		return nil
 	}
 	dst := make([]byte, len(src))
+	copy(dst, src)
+	return dst
+}
+
+func cloneDirectEndpoints(src []contracts.DirectEndpointHint) []contracts.DirectEndpointHint {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make([]contracts.DirectEndpointHint, len(src))
 	copy(dst, src)
 	return dst
 }

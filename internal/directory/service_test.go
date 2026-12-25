@@ -88,6 +88,76 @@ func TestListMyNodesMergeSortAndFallback(t *testing.T) {
 	}
 }
 
+func TestListMyNodesDirectMetaOnlineFallbackAndOfflineEmpty(t *testing.T) {
+	pub := bytes.Repeat([]byte{0x09}, contracts.Curve25519PubKeyLen)
+	certA := "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+	certB := "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	sigA := []byte("sig-online-db")
+	sigB := []byte("sig-mem-only")
+
+	repo := &stubNodeRepo{
+		nodes: map[contracts.NodeKey]contracts.NodeRecord{
+			{UserID: "u1", DaemonID: "d-offline"}: {
+				UserID: "u1", DaemonID: "d-offline", Hostname: "off", DaemonStaticPubKey: pub, LastSeenAtMs: 9000,
+			},
+			{UserID: "u1", DaemonID: "d-online-db"}: {
+				UserID: "u1", DaemonID: "d-online-db", Hostname: "db", DaemonStaticPubKey: pub, LastSeenAtMs: 1000,
+			},
+		},
+	}
+	online := &stubOnlineRegistry{
+		byUser: map[string]map[string]contracts.OnlineNodeSnapshot{
+			"u1": {
+				"d-online-db": {
+					UserID: "u1", DaemonID: "d-online-db", Hostname: "db-live", DaemonStaticPubKey: pub, LastSeenAtMs: 5000,
+					DirectEndpoints:  []contracts.DirectEndpointHint{{Kind: "lan", Addr: "192.168.1.2:54321"}},
+					DirectCertSHA256: certA,
+					DirectMetaTsMs:   5001,
+					DirectMetaSig:    sigA,
+				},
+				"d-mem-only": {
+					UserID: "u1", DaemonID: "d-mem-only", Hostname: "mem-live", DaemonStaticPubKey: pub, LastSeenAtMs: 6000,
+					DirectEndpoints:  []contracts.DirectEndpointHint{{Kind: "tailscale", Addr: "100.64.0.9:54321"}},
+					DirectCertSHA256: certB,
+					DirectMetaTsMs:   6001,
+					DirectMetaSig:    sigB,
+				},
+			},
+		},
+	}
+
+	svc := NewService(repo, online, nil, nil)
+	views, err := svc.ListMyNodes(context.Background(), "u1")
+	if err != nil {
+		t.Fatalf("ListMyNodes failed: %v", err)
+	}
+	if len(views) != 3 {
+		t.Fatalf("expected 3 views, got %d", len(views))
+	}
+
+	// views[0]=d-mem-only, views[1]=d-online-db, views[2]=d-offline
+	if len(views[0].DirectEndpoints) != 1 || views[0].DirectEndpoints[0].Kind != "tailscale" ||
+		views[0].DirectCertSHA256 != certB || views[0].DirectMetaTsMs != 6001 || !bytes.Equal(views[0].DirectMetaSig, sigB) {
+		t.Fatalf("unexpected memory-only online direct meta: %+v", views[0])
+	}
+	if len(views[1].DirectEndpoints) != 1 || views[1].DirectEndpoints[0].Addr != "192.168.1.2:54321" ||
+		views[1].DirectCertSHA256 != certA || views[1].DirectMetaTsMs != 5001 || !bytes.Equal(views[1].DirectMetaSig, sigA) {
+		t.Fatalf("unexpected db-backed online direct meta: %+v", views[1])
+	}
+	// 修改返回切片不得污染底层 online snapshot。
+	views[1].DirectEndpoints[0].Addr = "mutated"
+	views[1].DirectMetaSig[0] ^= 0xff
+	if online.byUser["u1"]["d-online-db"].DirectEndpoints[0].Addr != "192.168.1.2:54321" ||
+		!bytes.Equal(online.byUser["u1"]["d-online-db"].DirectMetaSig, []byte("sig-online-db")) {
+		t.Fatalf("expected cloned direct metadata slices to isolate snapshot")
+	}
+
+	if views[2].Online || len(views[2].DirectEndpoints) != 0 || views[2].DirectCertSHA256 != "" ||
+		views[2].DirectMetaTsMs != 0 || len(views[2].DirectMetaSig) != 0 {
+		t.Fatalf("offline view must have empty direct metadata: %+v", views[2])
+	}
+}
+
 func TestRemoveMyNodeAndOpenRelaySession(t *testing.T) {
 	repo := &stubNodeRepo{
 		nodes: map[contracts.NodeKey]contracts.NodeRecord{

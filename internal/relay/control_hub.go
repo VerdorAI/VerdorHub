@@ -223,6 +223,12 @@ func (h *DaemonControlHub) ServeControlConn(ctx context.Context, conn *websocket
 		sendCh:       make(chan []byte, controlSendQueueSize),
 		revokeCh:     make(chan controlCloseCmd, 1),
 	}
+	dc.setDirectMeta(
+		toContractDirectEndpoints(regFrame.DirectEndpoints),
+		regFrame.DirectCertSHA256,
+		regFrame.DirectMetaTsMs,
+		regFrame.DecodedDirectMetaSig(),
+	)
 	dc.lastSeenAtMs.Store(nowMs)
 
 	hbSec := int64(h.heartbeatInterval / time.Second)
@@ -533,6 +539,12 @@ type daemonControlConn struct {
 	lastSeenAtMs atomic.Int64
 	revoked      atomic.Bool
 
+	directMu         sync.RWMutex
+	directEndpoints  []contracts.DirectEndpointHint
+	directCertSHA256 string
+	directMetaTsMs   int64
+	directMetaSig    []byte
+
 	conn       *websocket.Conn
 	ctx        context.Context
 	cancel     context.CancelFunc
@@ -541,7 +553,23 @@ type daemonControlConn struct {
 	revokeOnce sync.Once
 }
 
+func (dc *daemonControlConn) setDirectMeta(endpoints []contracts.DirectEndpointHint, certSHA256 string, tsMs int64, sig []byte) {
+	dc.directMu.Lock()
+	dc.directEndpoints = cloneDirectEndpoints(endpoints)
+	dc.directCertSHA256 = certSHA256
+	dc.directMetaTsMs = tsMs
+	dc.directMetaSig = cloneBytes(sig)
+	dc.directMu.Unlock()
+}
+
 func (dc *daemonControlConn) snapshot() contracts.OnlineNodeSnapshot {
+	dc.directMu.RLock()
+	endpoints := cloneDirectEndpoints(dc.directEndpoints)
+	certSHA256 := dc.directCertSHA256
+	tsMs := dc.directMetaTsMs
+	sig := cloneBytes(dc.directMetaSig)
+	dc.directMu.RUnlock()
+
 	return contracts.OnlineNodeSnapshot{
 		UserID:             dc.key.UserID,
 		DaemonID:           dc.key.DaemonID,
@@ -551,6 +579,10 @@ func (dc *daemonControlConn) snapshot() contracts.OnlineNodeSnapshot {
 		DaemonStaticPubKey: cloneBytes(dc.pubKey),
 		ConnGen:            dc.connGen,
 		LastSeenAtMs:       dc.lastSeenAtMs.Load(),
+		DirectEndpoints:    endpoints,
+		DirectCertSHA256:   certSHA256,
+		DirectMetaTsMs:     tsMs,
+		DirectMetaSig:      sig,
 	}
 }
 
@@ -715,6 +747,19 @@ func (h *DaemonControlHub) readLoop(dc *daemonControlConn) error {
 				return err
 			}
 			dc.lastSeenAtMs.Store(time.Now().UnixMilli())
+		case FrameTypeEndpointsUpdated:
+			updFrame, sigBytes, err := DecodeEndpointsUpdated(raw)
+			if err != nil {
+				_ = dc.conn.Close(websocket.StatusPolicyViolation, "invalid endpoints_updated frame")
+				return err
+			}
+			dc.setDirectMeta(
+				toContractDirectEndpoints(updFrame.DirectEndpoints),
+				updFrame.DirectCertSHA256,
+				updFrame.DirectMetaTsMs,
+				sigBytes,
+			)
+			dc.lastSeenAtMs.Store(time.Now().UnixMilli())
 		default:
 			// 未知控制帧保持向前兼容静默忽略，仅记录调试日志。
 			h.logger.Debug("ignoring unknown daemon control frame type",
@@ -725,12 +770,22 @@ func (h *DaemonControlHub) readLoop(dc *daemonControlConn) error {
 	}
 }
 
-// cloneBytes 返回字节切片的独立副本，防止外部篡改内部只读公钥。
+// cloneBytes 返回字节切片的独立副本，防止外部篡改内部只读公钥或签名载荷。
 func cloneBytes(src []byte) []byte {
 	if len(src) == 0 {
 		return nil
 	}
 	dst := make([]byte, len(src))
+	copy(dst, src)
+	return dst
+}
+
+// cloneDirectEndpoints 返回候选直连端点切片的独立副本，避免并发读写竞争。
+func cloneDirectEndpoints(src []contracts.DirectEndpointHint) []contracts.DirectEndpointHint {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make([]contracts.DirectEndpointHint, len(src))
 	copy(dst, src)
 	return dst
 }

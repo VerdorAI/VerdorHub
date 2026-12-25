@@ -193,28 +193,42 @@ type NodeRecord struct {
 	UpdatedAtMs        int64  // 最近更新时间（Unix 毫秒）
 }
 
+// DirectEndpointHint 描述 Daemon 实时宣告的单个候选直连地址提示（仅驻留内存，绝不持久化入库）。
+type DirectEndpointHint struct {
+	Kind string // 端点类别（"lan" / "tailscale" / "custom"）
+	Addr string // 候选直连地址（"ip:port" 或 "[ipv6]:port"）
+}
+
 // OnlineNodeSnapshot 描述内存 DaemonControlHub 中某个在线节点的实时快照。
 type OnlineNodeSnapshot struct {
-	UserID             string // 所属账号 ID
-	DaemonID           string // 节点标识
-	RelayTokenID       string // 当前控制连接绑定的令牌 ID
-	Hostname           string // 上报的宿主机名
-	OSArch             string // 上报的系统架构
-	DaemonStaticPubKey []byte // 32 字节 Curve25519 公钥
-	ConnGen            uint64 // 当前生效控制连接的单调代际号
-	LastSeenAtMs       int64  // 最近心跳活跃时间（Unix 毫秒）
+	UserID             string               // 所属账号 ID
+	DaemonID           string               // 节点标识
+	RelayTokenID       string               // 当前控制连接绑定的令牌 ID
+	Hostname           string               // 上报的宿主机名
+	OSArch             string               // 上报的系统架构
+	DaemonStaticPubKey []byte               // 32 字节 Curve25519 公钥
+	ConnGen            uint64               // 当前生效控制连接的单调代际号
+	LastSeenAtMs       int64                // 最近心跳活跃时间（Unix 毫秒）
+	DirectEndpoints    []DirectEndpointHint // 实时候选直连端点列表（仅内存态）
+	DirectCertSHA256   string               // 实时直连叶证书 SHA-256（小写 64 hex，仅内存态）
+	DirectMetaTsMs     int64                // 实时直连元数据签名时间戳（Unix 毫秒，仅内存态）
+	DirectMetaSig      []byte               // 实时直连元数据不透明签名载荷（Hub 零知识透传，仅内存态）
 }
 
 // NodeView 是面向 RPC 与 CLI 展示的融合节点视图（持久化记录 + 实时在线态）。
 type NodeView struct {
-	DaemonID           string // 节点标识
-	Hostname           string // 宿主机名
-	OSArch             string // 操作系统与架构
-	DaemonStaticPubKey []byte // 32 字节 Curve25519 静态公钥
-	PubKeyFingerprint  string // 8 位人类可读短指纹（XXXX-XXXX）
-	Online             bool   // 当前是否持有活跃控制连接
-	LastSeenAtMs       int64  // 最近活跃时间（Unix 毫秒）
-	RelayTokenID       string // 关联的 Relay 中心令牌 ID
+	DaemonID           string               // 节点标识
+	Hostname           string               // 宿主机名
+	OSArch             string               // 操作系统与架构
+	DaemonStaticPubKey []byte               // 32 字节 Curve25519 静态公钥
+	PubKeyFingerprint  string               // 8 位人类可读短指纹（XXXX-XXXX）
+	Online             bool                 // 当前是否持有活跃控制连接
+	LastSeenAtMs       int64                // 最近活跃时间（Unix 毫秒）
+	RelayTokenID       string               // 关联的 Relay 中心令牌 ID
+	DirectEndpoints    []DirectEndpointHint // 在线时透传的候选直连端点（离线为空）
+	DirectCertSHA256   string               // 在线时透传的直连叶证书 SHA-256（离线为空）
+	DirectMetaTsMs     int64                // 在线时透传的直连元数据时间戳（离线为 0）
+	DirectMetaSig      []byte               // 在线时透传的不透明签名载荷（离线为空）
 }
 
 // ServerPolicy 描述对外暴露的 Hub 实例策略摘要。

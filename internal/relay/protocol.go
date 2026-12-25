@@ -2,6 +2,7 @@ package relay
 
 import (
 	"encoding/base64"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"strings"
@@ -13,7 +14,7 @@ import (
 // 导出控制流帧类型常量与结构定义
 // ==============================
 
-// 冻结的 Daemon 控制连接（/bridge/v1/relay/daemon/control）JSON 文本帧类型与边界常量（依据 design/0004 §三.4 永久冻结）。
+// 冻结的 Daemon 控制连接（/bridge/v1/relay/daemon/control）JSON 文本帧类型与边界常量（依据 design/0004 §三.4 与 design/0082）。
 const (
 	// FrameTypeRegisterControl 表示 Daemon 上线后发送的首包节点注册帧。
 	FrameTypeRegisterControl = "register_control"
@@ -21,6 +22,8 @@ const (
 	FrameTypeRegisterAck = "register_ack"
 	// FrameTypeConnectRequest 表示 Hub 指示 Daemon 反向拨入数据 WSS 的调度帧。
 	FrameTypeConnectRequest = "connect_request"
+	// FrameTypeEndpointsUpdated 表示 Daemon 在线期间主动推送的直连候选端点增量更新帧。
+	FrameTypeEndpointsUpdated = "endpoints_updated"
 	// FrameTypePing 表示 Hub 下发的应用层心跳探针帧。
 	FrameTypePing = "ping"
 	// FrameTypePong 表示 Daemon 回复的应用层心跳应答帧。
@@ -36,6 +39,15 @@ const (
 	MaxHostnameLen = 256
 	// MaxOSArchLen 锁定 os_arch 字段允许的最大长度。
 	MaxOSArchLen = 64
+
+	// MaxDirectEndpoints 锁定单节点可宣告的候选直连端点数量上限。
+	MaxDirectEndpoints = 8
+	// MaxDirectEndpointAddrLen 锁定单条候选直连地址字符串的最大字节长度。
+	MaxDirectEndpointAddrLen = 128
+	// DirectCertSHA256HexLen 锁定直连叶证书 SHA-256 十六进制摘要的精确字符长度。
+	DirectCertSHA256HexLen = 64
+	// MaxDirectMetaSigBytes 锁定直连元数据不透明签名载荷解码后的最大字节数。
+	MaxDirectMetaSigBytes = 512
 )
 
 // ControlFrameEnvelope 用于在不解析完整载荷前探测控制帧的 type 判别字段。
@@ -43,13 +55,42 @@ type ControlFrameEnvelope struct {
 	Type string `json:"type"` // 冻结的控制帧类型标识
 }
 
+// DirectEndpointHint 描述控制帧中单个候选直连地址提示的 JSON 线缆结构。
+type DirectEndpointHint struct {
+	Kind string `json:"kind"` // 端点类别（"lan" | "tailscale" | "custom"）
+	Addr string `json:"addr"` // 候选直连地址（"ip:port" 或 "[ipv6]:port"）
+}
+
 // RegisterControlFrame 表示 Daemon 建立控制连接后必须在注册窗口内发送的首包帧。
 type RegisterControlFrame struct {
-	Type               string `json:"type"`                 // 固定为 "register_control"
-	DaemonID           string `json:"daemon_id"`            // 节点稳定标识（不超过 128 字节）
-	Hostname           string `json:"hostname"`             // 宿主机名（不超过 256 字节）
-	OSArch             string `json:"os_arch"`              // 操作系统与架构（如 darwin/arm64）
-	DaemonStaticPubKey string `json:"daemon_static_pubkey"` // 标准 Base64 编码的 32 字节 Curve25519 公钥
+	Type               string               `json:"type"`                         // 固定为 "register_control"
+	DaemonID           string               `json:"daemon_id"`                    // 节点稳定标识（不超过 128 字节）
+	Hostname           string               `json:"hostname"`                     // 宿主机名（不超过 256 字节）
+	OSArch             string               `json:"os_arch"`                      // 操作系统与架构（如 darwin/arm64）
+	DaemonStaticPubKey string               `json:"daemon_static_pubkey"`         // 标准 Base64 编码的 32 字节 Curve25519 公钥
+	DirectEndpoints    []DirectEndpointHint `json:"direct_endpoints,omitempty"`   // 可选候选直连端点提示（上限 8 条）
+	DirectCertSHA256   string               `json:"direct_cert_sha256,omitempty"` // 可选直连叶证书 SHA-256（空或 64 位小写 hex）
+	DirectMetaTsMs     int64                `json:"direct_meta_ts_ms,omitempty"`  // 可选直连元数据签名时间戳（Unix 毫秒）
+	DirectMetaSig      string               `json:"direct_meta_sig,omitempty"`    // 可选标准 Base64 编码的不透明签名载荷（解码上限 512 字节）
+
+	decodedDirectMetaSig []byte
+}
+
+// DecodedDirectMetaSig 返回经 [RegisterControlFrame.ValidateAndDecode] 解码后的不透明直连签名载荷副本。
+func (f *RegisterControlFrame) DecodedDirectMetaSig() []byte {
+	if f == nil {
+		return nil
+	}
+	return cloneBytes(f.decodedDirectMetaSig)
+}
+
+// EndpointsUpdatedFrame 表示 Daemon 在线期间主动上报的候选直连元数据增量更新帧（仅更新内存快照，绝不落盘）。
+type EndpointsUpdatedFrame struct {
+	Type             string               `json:"type"`                         // 固定为 "endpoints_updated"
+	DirectEndpoints  []DirectEndpointHint `json:"direct_endpoints,omitempty"`   // 候选直连端点提示（上限 8 条）
+	DirectCertSHA256 string               `json:"direct_cert_sha256,omitempty"` // 直连叶证书 SHA-256（空或 64 位小写 hex）
+	DirectMetaTsMs   int64                `json:"direct_meta_ts_ms,omitempty"`  // 直连元数据签名时间戳（Unix 毫秒）
+	DirectMetaSig    string               `json:"direct_meta_sig,omitempty"`    // 标准 Base64 编码的不透明签名载荷（解码上限 512 字节）
 }
 
 // RegisterAckFrame 表示 Hub 完成节点登记后回复给 Daemon 的上线确认帧。
@@ -117,7 +158,8 @@ func DecodeRegisterControl(raw []byte) (RegisterControlFrame, []byte, error) {
 	return frame, pubKey, nil
 }
 
-// ValidateAndDecode 对 [RegisterControlFrame] 执行字段边界检查，并解码标准 Base64 的 32 字节公钥。
+// ValidateAndDecode 对 [RegisterControlFrame] 执行字段边界检查，并解码标准 Base64 的 32 字节公钥
+// 与可选候选直连元数据（零知识边界：绝不解析或验签 DirectMetaSig，仅做长度与格式上限校验）。
 func (f *RegisterControlFrame) ValidateAndDecode() ([]byte, error) {
 	if f == nil {
 		return nil, fmt.Errorf("%w: register_control frame is nil", contracts.ErrInvalidArgument)
@@ -156,7 +198,57 @@ func (f *RegisterControlFrame) ValidateAndDecode() ([]byte, error) {
 	if err := contracts.ValidatePubKey(pubKey); err != nil {
 		return nil, err
 	}
+
+	endpoints, certSHA256, sigBytes, err := validateAndDecodeDirectMeta(
+		f.DirectEndpoints,
+		f.DirectCertSHA256,
+		f.DirectMetaSig,
+	)
+	if err != nil {
+		return nil, err
+	}
+	f.DirectEndpoints = endpoints
+	f.DirectCertSHA256 = certSHA256
+	f.DirectMetaSig = strings.TrimSpace(f.DirectMetaSig)
+	f.decodedDirectMetaSig = sigBytes
 	return pubKey, nil
+}
+
+// DecodeEndpointsUpdated 解码并严格校验 Daemon 在线期间上报的 endpoints_updated 帧，
+// 返回归一化后的帧结构与解码后的不透明签名字节切片（零知识边界：绝不解析或验签 DirectMetaSig）。
+func DecodeEndpointsUpdated(raw []byte) (EndpointsUpdatedFrame, []byte, error) {
+	var frame EndpointsUpdatedFrame
+	if err := json.Unmarshal(raw, &frame); err != nil {
+		return EndpointsUpdatedFrame{}, nil, fmt.Errorf("%w: malformed endpoints_updated frame: %v", contracts.ErrInvalidArgument, err)
+	}
+	sigBytes, err := frame.ValidateAndDecode()
+	if err != nil {
+		return EndpointsUpdatedFrame{}, nil, err
+	}
+	return frame, sigBytes, nil
+}
+
+// ValidateAndDecode 对 [EndpointsUpdatedFrame] 执行严格边界校验，并解码不透明签名载荷。
+func (f *EndpointsUpdatedFrame) ValidateAndDecode() ([]byte, error) {
+	if f == nil {
+		return nil, fmt.Errorf("%w: endpoints_updated frame is nil", contracts.ErrInvalidArgument)
+	}
+	f.Type = strings.TrimSpace(f.Type)
+	if f.Type != FrameTypeEndpointsUpdated {
+		return nil, fmt.Errorf("%w: expected frame type %q, got %q", contracts.ErrInvalidArgument, FrameTypeEndpointsUpdated, f.Type)
+	}
+	endpoints, certSHA256, sigBytes, err := validateAndDecodeDirectMeta(
+		f.DirectEndpoints,
+		f.DirectCertSHA256,
+		f.DirectMetaSig,
+	)
+	if err != nil {
+		return nil, err
+	}
+	f.DirectEndpoints = endpoints
+	f.DirectCertSHA256 = certSHA256
+	f.DirectMetaSig = strings.TrimSpace(f.DirectMetaSig)
+	return sigBytes, nil
 }
 
 // DecodePongFrame 解码并校验 Daemon 上报的 pong 心跳帧。
@@ -178,4 +270,87 @@ func EncodeControlFrame(frame any) ([]byte, error) {
 		return nil, fmt.Errorf("encode control frame: %w", err)
 	}
 	return data, nil
+}
+
+// ==============================
+// 私有候选直连元数据边界校验与转换辅助函数
+// ==============================
+
+// validateAndDecodeDirectMeta 严格校验候选直连端点数量/类别/地址长度、64 位十六进制证书指纹与不透明签名长度上限。
+// 严守零知识红线：不解析、不验证 sigB64 的密码学语义，仅做标准 Base64 解码与字节长度门禁。
+func validateAndDecodeDirectMeta(
+	endpoints []DirectEndpointHint,
+	certSHA256 string,
+	sigB64 string,
+) ([]DirectEndpointHint, string, []byte, error) {
+	if len(endpoints) > MaxDirectEndpoints {
+		return nil, "", nil, fmt.Errorf("%w: direct_endpoints count %d exceeds limit %d", contracts.ErrInvalidArgument, len(endpoints), MaxDirectEndpoints)
+	}
+
+	var normalizedEndpoints []DirectEndpointHint
+	if len(endpoints) > 0 {
+		normalizedEndpoints = make([]DirectEndpointHint, 0, len(endpoints))
+		for i, ep := range endpoints {
+			kind := strings.TrimSpace(ep.Kind)
+			switch kind {
+			case "lan", "tailscale", "custom":
+			default:
+				return nil, "", nil, fmt.Errorf("%w: invalid direct_endpoints[%d].kind %q", contracts.ErrInvalidArgument, i, ep.Kind)
+			}
+			addr := strings.TrimSpace(ep.Addr)
+			if addr == "" {
+				return nil, "", nil, fmt.Errorf("%w: direct_endpoints[%d].addr cannot be empty", contracts.ErrInvalidArgument, i)
+			}
+			if len(addr) > MaxDirectEndpointAddrLen {
+				return nil, "", nil, fmt.Errorf("%w: direct_endpoints[%d].addr length %d exceeds limit %d", contracts.ErrInvalidArgument, i, len(addr), MaxDirectEndpointAddrLen)
+			}
+			normalizedEndpoints = append(normalizedEndpoints, DirectEndpointHint{
+				Kind: kind,
+				Addr: addr,
+			})
+		}
+	}
+
+	cert := strings.TrimSpace(certSHA256)
+	if cert != "" {
+		if len(cert) != DirectCertSHA256HexLen {
+			return nil, "", nil, fmt.Errorf("%w: direct_cert_sha256 length %d must be %d hex chars", contracts.ErrInvalidArgument, len(cert), DirectCertSHA256HexLen)
+		}
+		if _, err := hex.DecodeString(cert); err != nil {
+			return nil, "", nil, fmt.Errorf("%w: invalid hex direct_cert_sha256: %v", contracts.ErrInvalidArgument, err)
+		}
+		cert = strings.ToLower(cert)
+	}
+
+	var sigBytes []byte
+	rawSig := strings.TrimSpace(sigB64)
+	if rawSig != "" {
+		decoded, err := base64.StdEncoding.DecodeString(rawSig)
+		if err != nil {
+			return nil, "", nil, fmt.Errorf("%w: invalid base64 direct_meta_sig: %v", contracts.ErrInvalidArgument, err)
+		}
+		if len(decoded) > MaxDirectMetaSigBytes {
+			return nil, "", nil, fmt.Errorf("%w: direct_meta_sig decoded length %d exceeds limit %d", contracts.ErrInvalidArgument, len(decoded), MaxDirectMetaSigBytes)
+		}
+		if len(decoded) > 0 {
+			sigBytes = decoded
+		}
+	}
+
+	return normalizedEndpoints, cert, sigBytes, nil
+}
+
+// toContractDirectEndpoints 将控制帧线缆结构转换为领域契约切片。
+func toContractDirectEndpoints(src []DirectEndpointHint) []contracts.DirectEndpointHint {
+	if len(src) == 0 {
+		return nil
+	}
+	dst := make([]contracts.DirectEndpointHint, len(src))
+	for i, ep := range src {
+		dst[i] = contracts.DirectEndpointHint{
+			Kind: ep.Kind,
+			Addr: ep.Addr,
+		}
+	}
+	return dst
 }

@@ -21,7 +21,7 @@ import (
 const (
 	DefaultTicketTTL            = 30 * time.Second // 一次性票据绝对有效期（30 秒）
 	DefaultPairTimeout          = 15 * time.Second // 半开配对超时窗口（15 秒，触发关闭码 4408）
-	DefaultMaxTunnelsPerAccount = 16               // 单账号最大并发活跃隧道配额
+	DefaultMaxTunnelsPerAccount = 32               // 单账号最大并发活跃隧道配额
 	DefaultSweepInterval        = 5 * time.Second  // 后台清理过期未消费票据槽的巡检间隔
 	DefaultMaxFrameBytes        = 4 * 1024 * 1024  // 数据面单帧上限（4 MiB）
 	DefaultHeartbeatInterval    = 20 * time.Second // 数据面 WebSocket 协议层 Ping 保活间隔
@@ -33,7 +33,7 @@ const (
 type BrokerConfig struct {
 	TicketTTL            time.Duration // 一次性票据绝对有效期（默认 30s）
 	PairTimeout          time.Duration // 一侧到达后等待对侧的半开配对超时窗口（默认 15s）
-	MaxTunnelsPerAccount int           // 单账号允许的最大并发中继隧道数（默认 16）
+	MaxTunnelsPerAccount int           // 单账号允许的最大并发中继隧道数（默认 32）
 	SweepInterval        time.Duration // 后台清扫未使用过期票据的周期（默认 5s）
 	MaxFrameBytes        int64         // 数据面单条二进制帧最大字节数（默认 4 MiB）
 	HeartbeatInterval    time.Duration // 数据面 WebSocket 协议层 Ping 保活间隔（默认 20s）
