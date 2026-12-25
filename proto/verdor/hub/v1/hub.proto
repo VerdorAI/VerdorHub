@@ -297,6 +297,11 @@ service NodeDirectoryService {
 
 message ListMyNodesRequest {}
 
+message DirectEndpointHint {
+  string kind = 1; // "lan" | "tailscale" | "custom"
+  string addr = 2; // "ip:port" 或 "[ipv6]:port"
+}
+
 message NodeInfo {
   string daemon_id = 1;
   string hostname = 2;
@@ -306,6 +311,10 @@ message NodeInfo {
   bool online = 6;
   int64 last_seen_unix_ms = 7;
   string relay_token_id = 8;
+  repeated DirectEndpointHint direct_endpoints = 9;
+  string direct_cert_sha256 = 10;
+  int64 direct_meta_ts_ms = 11;
+  bytes direct_meta_sig = 12;
 }
 
 message ListMyNodesResponse {
