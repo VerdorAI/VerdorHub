@@ -17,7 +17,7 @@ import { ArrowRight, Plus } from 'lucide-react';
 import type { NodeInfo, OAuthGrantInfo, RelayTokenInfo } from '../api/hub';
 
 // ==============================
-// 导出属性与选中实体类型
+// 导出选中实体类型
 // ==============================
 
 /** 接线台当前选中的高亮焦点实体。 */
@@ -25,6 +25,10 @@ export type SwitchboardSelection =
   | { type: 'ctrl'; id: string }
   | { type: 'node'; id: string }
   | null;
+
+// ==============================
+// 私有组件属性与连线几何结构
+// ==============================
 
 interface RelaySwitchboardProps {
   /** 已接入的守护主机列表。 */
@@ -44,13 +48,13 @@ interface RelaySwitchboardProps {
 }
 
 interface WirePathEntry {
-  id: string;
-  d: string;
-  kind: 'active' | 'offline' | 'revoked';
-  dimmed: boolean;
-  highlight: boolean;
-  durSec: number;
-  beginSec: number;
+  id: string;                             // SVG 路径稳定唯一键
+  d: string;                              // 贝塞尔曲线路径指令
+  kind: 'active' | 'offline' | 'revoked'; // 通道状态分类（活跃 / 离线 / 令牌吊销断路）
+  dimmed: boolean;                        // 是否因其他端口聚焦而弱化显示
+  highlight: boolean;                     // 是否处于当前焦点高亮态
+  durSec: number;                         // 加密微粒单程动画周期（秒）
+  beginSec: number;                       // 动画负偏移起始秒数（避免首帧聚集）
 }
 
 // ==============================

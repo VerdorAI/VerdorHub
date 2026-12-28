@@ -1,6 +1,6 @@
 // Command verdor-hub 是幽篁（Verdor）零知识中继（Relay）与极简账号节点中心的单一可执行程序。
 //
-// 本入口依据 spec/0002、spec/0004、spec/0014、design/0004、design/0033 与 design/0035
+// 本入口依据 spec/0002、spec/0004、spec/0014、design/0004、design/0033、design/0035 与 design/0085
 // 提供纯 Go（CGO_ENABLED=0）单二进制服务端与本地离线运维子命令，绝不引入 verdor.core.v1、
 // flynn/noise、hashicorp/yamux 或 CGO SQLite 驱动。
 //

@@ -14,16 +14,31 @@ import { Monitor, Moon, Sun } from 'lucide-react';
 import verdorIconUrl from '../assets/verdor-icon.png';
 
 // ==============================
-// 导出主题类型与品牌组件
+// 导出主题类型
 // ==============================
 
 /** 前端支持的双主题与系统跟随模式。 */
 export type ThemeMode = 'system' | 'light' | 'dark';
 
+// ==============================
+// 私有组件属性
+// ==============================
+
 interface BrandLockupProps {
   /** 可选额外副标题（仅用于紧凑场合）。 */
   subtitle?: string;
 }
+
+interface ThemeToggleButtonProps {
+  /** 当前生效的主题偏好模式。 */
+  theme: ThemeMode;
+  /** 点击切换下一主题档位的回调。 */
+  onCycle: () => void;
+}
+
+// ==============================
+// 导出品牌锁字与主题切换组件
+// ==============================
 
 /**
  * 静态不可点击的 VerdorHub 品牌锁字徽章（官方圆角图标 + `Verdor` + `HUB` 印章）。
@@ -46,11 +61,6 @@ export const BrandLockup: React.FC<BrandLockupProps> = ({ subtitle }) => (
     </div>
   </div>
 );
-
-interface ThemeToggleButtonProps {
-  theme: ThemeMode;
-  onCycle: () => void;
-}
 
 /**
  * 三态主题切换按钮（跟随系统 → 日和竹影 → 墨竹夜露）。

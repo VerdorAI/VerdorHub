@@ -2,7 +2,7 @@
 //
 // # 工程文档溯源
 //
-// 本包依据 design/0004 §二.3、design/0033、spec/0004、spec/0014 与 runbook/0001 §5.4 落地，
+// 本包依据 design/0004 §二.3、design/0033、design/0047、spec/0004、spec/0014 与 runbook/0001 §5.4 落地，
 // 聚合实现 [contracts.AuthService]、[contracts.MfaService]、[contracts.DaemonPairingService]
 // 与 [contracts.OAuthService] 四项核心认证服务。
 //

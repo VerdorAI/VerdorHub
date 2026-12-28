@@ -44,10 +44,11 @@ func NewService(
 }
 
 // ListMyNodes 读取指定账号名下的持久化节点记录与内存实时在线态，按 daemon_id 融合为 [contracts.NodeView] 列表
-// （依据 design/0004 §二.4 与 §三.1 节点视图融合契约）。
+// （依据 design/0004 §二.4 与 §三.1 节点视图融合契约，以及 design/0085 内存态直连元数据透传边界）。
 //
 // 融合与排序规则：
-//   - 在线节点以实时快照的 Hostname、OSArch、DaemonStaticPubKey 与 LastSeenAtMs 覆盖持久化字段并标记 Online=true；
+//   - 在线节点以实时快照的 Hostname、OSArch、DaemonStaticPubKey 与 LastSeenAtMs 覆盖持久化字段并标记 Online=true，
+//     同时透传内存态候选直连端点与不透明签名载荷（离线节点对应直连元数据保持零值）；
 //   - 仅存在于内存实时表但数据库暂缺的边界节点亦兜底纳入，确保实时可见性；
 //   - 返回结果按「在线优先 + LastSeenAtMs 倒序 + DaemonID 字典序升序」稳定排序。
 func (s *Service) ListMyNodes(ctx context.Context, userID string) ([]contracts.NodeView, error) {

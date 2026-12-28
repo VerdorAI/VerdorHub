@@ -2,8 +2,9 @@
  * `[Web]` 检测到 URL `#vhubn_*` 一次性节点配对片段时展示的安全引导横幅。
  *
  * @remarks
- * 依据 `design/0033 §一`，地址栏中的 `#vhubn_...` 在入口初始化时即已被 `history.replaceState` 抹除，
- * 本横幅仅基于内存中的 `pairingCode` 提供一键复制与脱敏前缀核对，防止密钥滞留浏览器历史记录。
+ * 依据 `design/0033 §一` 与 `design/0047`，地址栏中的 `#vhubn_...` 在入口初始化时即已被
+ * `history.replaceState` 抹除，本横幅仅基于内存中的 `pairingCode` 提供 `verdor://hub/pair`
+ * 一键唤起桌面端、一键复制与脱敏前缀核对，防止密钥滞留浏览器历史记录。
  *
  * @packageDocumentation
  */

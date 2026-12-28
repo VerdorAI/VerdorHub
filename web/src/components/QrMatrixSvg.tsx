@@ -1,3 +1,13 @@
+/**
+ * `[Web]` TOTP 二维码本地 SVG 矩阵渲染组件。
+ *
+ * @remarks
+ * 依据 `design/0033` 与 `spec/0014 §3.5`：基于已锁定的零依赖 `uqr` 库在浏览器本地
+ * 将 `otpauth://totp/...` URI 编码为纯 SVG 矢量矩阵，确保 TOTP 共享密钥绝不外泄至任何第三方服务。
+ *
+ * @packageDocumentation
+ */
+
 import React from 'react';
 import { encode } from 'uqr';
 

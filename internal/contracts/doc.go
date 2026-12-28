@@ -2,7 +2,7 @@
 //
 // # 工程文档溯源与纯洁性边界
 //
-// 本包依据 design/0004、design/0033、spec/0002、spec/0004、spec/0009 与 spec/0014 约束，
+// 本包依据 design/0004、design/0033、design/0085、spec/0002、spec/0004、spec/0009 与 spec/0014 约束，
 // 严格保持纯 Go 标准库依赖（零第三方包、零对其他 internal/* 的导入，且禁止引入 verdor.core.v1），
 // 作为 storage、auth、token、directory、relay、transport、config 与 app 之间的唯一稳定契约边界。
 //
@@ -13,7 +13,9 @@
 //   - 固定 WebSocket 路由（design/0004）：[RelayDaemonControlWSPath]、[RelayDaemonDataWSPath]、[RelayClientWSPath]，
 //     以及半开配对超时关闭码 [WSCloseCodePairTimeout]（4408）；
 //   - 密码学公钥长度：[Curve25519PubKeyLen]（32 字节），配套 [ValidatePubKey] 与 [FormatPubKeyFingerprint]；
-//   - 令牌作用域隔离（design/0033 §三.2）：[TokenScope] 划分为 full、oauth、mfa_verify、mfa_enroll 四态。
+//   - 令牌作用域隔离（design/0033 §三.2）：[TokenScope] 划分为 full、oauth、mfa_verify、mfa_enroll 四态；
+//   - 内存态候选直连元数据（design/0085）：[DirectEndpointHint]、[OnlineNodeSnapshot] 与 [NodeView]
+//     在零知识边界内不透明透传节点候选直连地址与签名载荷，节点离线即清空且绝不入库。
 //
 // # 仓储与业务接口
 //

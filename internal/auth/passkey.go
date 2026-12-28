@@ -380,16 +380,23 @@ func (p *PasskeyProvider) gcLocked(now time.Time) {
 }
 
 type webAuthnUserAdapter struct {
-	id          []byte
-	username    string
-	credentials []webauthn.Credential
+	id          []byte                // 账号唯一标识的字节序列（WebAuthn user.id）
+	username    string                // 归一化账号名（同时用于 WebAuthn name 与 displayName）
+	credentials []webauthn.Credential // 该账号已绑定的 WebAuthn 公钥凭据列表
 }
 
 var _ webauthn.User = (*webAuthnUserAdapter)(nil)
 
-func (u *webAuthnUserAdapter) WebAuthnID() []byte                         { return u.id }
-func (u *webAuthnUserAdapter) WebAuthnName() string                       { return u.username }
-func (u *webAuthnUserAdapter) WebAuthnDisplayName() string                { return u.username }
+// WebAuthnID 实现 [webauthn.User]，返回该账号的不可变字节标识。
+func (u *webAuthnUserAdapter) WebAuthnID() []byte { return u.id }
+
+// WebAuthnName 实现 [webauthn.User]，返回该账号的唯一登录名。
+func (u *webAuthnUserAdapter) WebAuthnName() string { return u.username }
+
+// WebAuthnDisplayName 实现 [webauthn.User]，返回认证器弹窗展示的账号名称。
+func (u *webAuthnUserAdapter) WebAuthnDisplayName() string { return u.username }
+
+// WebAuthnCredentials 实现 [webauthn.User]，返回该账号当前已登记的全部 Passkey 凭据。
 func (u *webAuthnUserAdapter) WebAuthnCredentials() []webauthn.Credential { return u.credentials }
 
 func toWebAuthnUser(user contracts.User, passkeys []contracts.UserPasskey) *webAuthnUserAdapter {

@@ -45,7 +45,7 @@ type ControlHubConfig struct {
 }
 
 // DaemonControlHub 维护全站在线 Daemon 的常驻 WebSocket 控制连接与 conn_gen 代际围栏
-// （依据 design/0004 §四.1），并协调中继票据下发与令牌/节点级联踢下线。
+// （依据 design/0004 §四.1 与 design/0085），并协调内存态直连元数据刷新、中继票据下发与令牌/节点级联踢下线。
 type DaemonControlHub struct {
 	nodeRepo          contracts.NodeRepository // 节点目录持久化仓储
 	broker            *TicketBroker            // 一次性票据与活跃隧道代理
@@ -524,33 +524,33 @@ func (h *DaemonControlHub) Shutdown(ctx context.Context) error {
 // ==============================
 
 type controlCloseCmd struct {
-	payload []byte
-	code    websocket.StatusCode
-	reason  string
+	payload []byte               // 可选：关闭前需优先发送的控制文本帧（如 revoke_notice）
+	code    websocket.StatusCode // 关闭 WebSocket 时发送的状态码
+	reason  string               // 关闭原因描述文本
 }
 
 type daemonControlConn struct {
-	key          contracts.NodeKey
-	relayTokenID string
-	hostname     string
-	osArch       string
-	pubKey       []byte
-	connGen      uint64
-	lastSeenAtMs atomic.Int64
-	revoked      atomic.Bool
+	key          contracts.NodeKey // 节点联合主键 (user_id, daemon_id)
+	relayTokenID string            // 当前控制连接绑定的 Relay 中心令牌 ID
+	hostname     string            // 注册时上报的宿主机名
+	osArch       string            // 注册时上报的系统架构
+	pubKey       []byte            // 严格 32 字节 Curve25519 静态公钥
+	connGen      uint64            // 当前连接单调代际号
+	lastSeenAtMs atomic.Int64      // 最近心跳或控制帧活跃时间（Unix 毫秒）
+	revoked      atomic.Bool       // 标识是否已被主动吊销或替换下线
 
-	directMu         sync.RWMutex
-	directEndpoints  []contracts.DirectEndpointHint
-	directCertSHA256 string
-	directMetaTsMs   int64
-	directMetaSig    []byte
+	directMu         sync.RWMutex                   // 保护内存态候选直连元数据字段的读写锁
+	directEndpoints  []contracts.DirectEndpointHint // 内存态候选直连端点列表（依据 design/0085）
+	directCertSHA256 string                         // 内存态直连叶证书 SHA-256 摘要
+	directMetaTsMs   int64                          // 内存态直连元数据签名时间戳（Unix 毫秒）
+	directMetaSig    []byte                         // 内存态直连元数据不透明签名载荷
 
-	conn       *websocket.Conn
-	ctx        context.Context
-	cancel     context.CancelFunc
-	sendCh     chan []byte
-	revokeCh   chan controlCloseCmd
-	revokeOnce sync.Once
+	conn       *websocket.Conn      // 底层控制面 WebSocket 连接
+	ctx        context.Context      // 单条控制连接的生命周期上下文
+	cancel     context.CancelFunc   // 取消该控制连接所有子协程的函数
+	sendCh     chan []byte          // 有界出站文本帧发送队列
+	revokeCh   chan controlCloseCmd // 高优先级吊销/关机关闭指令通道
+	revokeOnce sync.Once            // 确保关闭指令仅投递一次
 }
 
 func (dc *daemonControlConn) setDirectMeta(endpoints []contracts.DirectEndpointHint, certSHA256 string, tsMs int64, sig []byte) {

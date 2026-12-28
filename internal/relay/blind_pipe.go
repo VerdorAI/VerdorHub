@@ -35,9 +35,9 @@ const (
 
 // relayPipeOptions 控制盲转管道的缓冲深度与写超时，供生产默认值与快速回归单测共享。
 type relayPipeOptions struct {
-	queueDepth           int
-	writeTimeout         time.Duration
-	gracefulDrainTimeout time.Duration
+	queueDepth           int           // 单向二进制帧有界队列深度（默认 32）
+	writeTimeout         time.Duration // 单帧出站写入超时上限（默认 45s）
+	gracefulDrainTimeout time.Duration // 对端正常关闭后冲刷尾帧并完成 Close 握手的宽限期（默认 5s）
 }
 
 func (o relayPipeOptions) withDefaults() relayPipeOptions {

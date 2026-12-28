@@ -15,32 +15,32 @@ import (
 
 // AuthRPCHandler 将 [contracts.AuthService] 适配为 verdor.hub.v1.AuthService Connect 处理器。
 type AuthRPCHandler struct {
-	svc contracts.AuthService
+	svc contracts.AuthService // 账号认证领域服务
 }
 
 // MfaRPCHandler 将 [contracts.MfaService] 适配为 verdor.hub.v1.MfaService Connect 处理器。
 type MfaRPCHandler struct {
-	svc contracts.MfaService
+	svc contracts.MfaService // 二次验证（MFA）领域服务
 }
 
 // RelayTokenRPCHandler 将 [contracts.RelayTokenService] 适配为 verdor.hub.v1.RelayTokenService Connect 处理器。
 type RelayTokenRPCHandler struct {
-	svc contracts.RelayTokenService
+	svc contracts.RelayTokenService // Relay 中心长期令牌领域服务
 }
 
 // NodeDirectoryRPCHandler 将 [contracts.NodeDirectoryService] 适配为 verdor.hub.v1.NodeDirectoryService Connect 处理器。
 type NodeDirectoryRPCHandler struct {
-	svc contracts.NodeDirectoryService
+	svc contracts.NodeDirectoryService // 节点目录融合与中继会话领域服务
 }
 
 // DaemonPairingRPCHandler 将 [contracts.DaemonPairingService] 适配为 verdor.hub.v1.DaemonPairingService Connect 处理器。
 type DaemonPairingRPCHandler struct {
-	svc contracts.DaemonPairingService
+	svc contracts.DaemonPairingService // 节点一次性配对码兑换领域服务
 }
 
 // OAuthRPCHandler 将 [contracts.OAuthService] 适配为 verdor.hub.v1.OAuthService Connect 处理器。
 type OAuthRPCHandler struct {
-	svc contracts.OAuthService
+	svc contracts.OAuthService // 自建 OAuth2 + PKCE 授权中心领域服务
 }
 
 var (
@@ -423,7 +423,7 @@ func (h *RelayTokenRPCHandler) RevokeRelayToken(
 	return connect.NewResponse(&hubv1.RevokeRelayTokenResponse{}), nil
 }
 
-// ListMyNodes 列出当前登录账号名下全部融合节点视图。
+// ListMyNodes 列出当前登录账号名下全部融合节点视图，在线节点同步透传 design/0085 内存态候选直连元数据。
 func (h *NodeDirectoryRPCHandler) ListMyNodes(
 	ctx context.Context,
 	_ *connect.Request[hubv1.ListMyNodesRequest],

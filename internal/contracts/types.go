@@ -13,7 +13,6 @@ import (
 // 导出常量、枚举与领域实体类型
 // ==============================
 
-// 固定协议路径、令牌前缀与密码学长度常量。
 // 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 const (
 	// RelayTokenPrefix 锁定 Relay 中心令牌明文前缀（符合 spec/0004 品牌标识规范）。
@@ -39,7 +38,7 @@ const (
 // RegistrationMode 描述 Hub 实例的账号注册开放模式。
 type RegistrationMode string
 
-// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
+// 账号注册模式枚举取值（依据 design/0004 §二.3）。
 const (
 	// RegistrationModeClosedSingleOwner 仅允许部署者初始化唯一主账号，关闭公开注册（默认推荐）。
 	RegistrationModeClosedSingleOwner RegistrationMode = "closed_single_owner"
@@ -55,7 +54,7 @@ func (m RegistrationMode) Valid() bool {
 // UserRole 表示账号在 Hub 内的角色定位。
 type UserRole string
 
-// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
+// 账号角色枚举取值（依据 design/0004 §二.3）。
 const (
 	// UserRoleOwner 表示部署者主账号角色。
 	UserRoleOwner UserRole = "owner"
@@ -66,7 +65,7 @@ const (
 // TokenScope 描述 JWT 令牌的作用域级别，用于服务端拦截器依据 design/0033 §三.2 实施权限硬隔离。
 type TokenScope string
 
-// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
+// JWT 四态作用域枚举取值（依据 design/0033 §三.2）。
 const (
 	// TokenScopeFull 表示已完成全部认证（含必要 MFA）的正式管理与业务会话令牌。
 	TokenScopeFull TokenScope = "full"
@@ -86,7 +85,7 @@ func (s TokenScope) Valid() bool {
 // MfaPolicy 描述 Hub 实例的二次验证强制策略。
 type MfaPolicy string
 
-// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
+// 实例二次验证强制策略枚举取值（依据 design/0033 与 runbook/0001 §2.4）。
 const (
 	// MfaPolicyOptional 表示允许未绑定 MFA 的账号仅凭密码登录（已绑定者仍执行二步验证）。
 	MfaPolicyOptional MfaPolicy = "optional"
@@ -97,7 +96,7 @@ const (
 // MfaMethod 描述账号支持或可用于当前步骤的二次验证方式。
 type MfaMethod string
 
-// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
+// 二次验证方式枚举取值（依据 design/0033）。
 const (
 	// MfaMethodTotp 表示基于 RFC 6238 的 6 位动态验证码。
 	MfaMethodTotp MfaMethod = "totp"
@@ -110,7 +109,7 @@ const (
 // RevokeReason 表示 Hub 主动断开 Daemon 控制连接的原因码。
 type RevokeReason string
 
-// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
+// 控制连接吊销或替换原因枚举取值（依据 design/0004 §三.4）。
 const (
 	// RevokeReasonTokenRevoked 表示该控制连接所使用的 Relay 中心令牌已被吊销。
 	RevokeReasonTokenRevoked RevokeReason = "token_revoked"
@@ -123,7 +122,7 @@ const (
 // RelaySide 区分 1:1 盲转发会话的两端角色。
 type RelaySide string
 
-// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
+// 1:1 盲转发数据面端侧角色枚举取值（依据 design/0004 §二.1）。
 const (
 	// RelaySideClient 表示发起远控接入的客户端一侧。
 	RelaySideClient RelaySide = "client"
@@ -193,13 +192,13 @@ type NodeRecord struct {
 	UpdatedAtMs        int64  // 最近更新时间（Unix 毫秒）
 }
 
-// DirectEndpointHint 描述 Daemon 实时宣告的单个候选直连地址提示（仅驻留内存，绝不持久化入库）。
+// DirectEndpointHint 描述 Daemon 实时宣告的单个候选直连地址提示（依据 design/0085，仅驻留内存，绝不持久化入库）。
 type DirectEndpointHint struct {
 	Kind string // 端点类别（"lan" / "tailscale" / "custom"）
 	Addr string // 候选直连地址（"ip:port" 或 "[ipv6]:port"）
 }
 
-// OnlineNodeSnapshot 描述内存 DaemonControlHub 中某个在线节点的实时快照。
+// OnlineNodeSnapshot 描述内存 DaemonControlHub 中某个在线节点的实时快照（含 design/0085 内存态直连元数据）。
 type OnlineNodeSnapshot struct {
 	UserID             string               // 所属账号 ID
 	DaemonID           string               // 节点标识
@@ -215,7 +214,7 @@ type OnlineNodeSnapshot struct {
 	DirectMetaSig      []byte               // 实时直连元数据不透明签名载荷（Hub 零知识透传，仅内存态）
 }
 
-// NodeView 是面向 RPC 与 CLI 展示的融合节点视图（持久化记录 + 实时在线态）。
+// NodeView 是面向 RPC 与 CLI 展示的融合节点视图（持久化记录 + 实时在线态与 design/0085 内存态直连元数据）。
 type NodeView struct {
 	DaemonID           string               // 节点标识
 	Hostname           string               // 宿主机名
@@ -475,10 +474,9 @@ func FormatPubKeyFingerprint(pub []byte) string {
 // GenerateRelayToken 生成高熵唯一长期 Daemon 节点令牌（vhub_ 前缀，依据 design/0004 §二.3 与 spec/0004），
 // 返回完整明文、13 字符脱敏前缀与 SHA-256 十六进制哈希。
 func GenerateRelayToken() (plaintext, prefix, hash string, err error) {
-	// 固定协议路径、令牌前缀与密码学长度常量（依据 design/0004、design/0033 与 spec/0004 锁定）。
 	const (
-		randomBytes      = 32
-		prefixDisplayLen = 13 // "vhub_" (5) + 8 字符
+		randomBytes      = 32 // 令牌随机熵字节数
+		prefixDisplayLen = 13 // 脱敏展示前缀长度："vhub_" (5) + 8 字符
 	)
 	buf := make([]byte, randomBytes)
 	if _, err := rand.Read(buf); err != nil {

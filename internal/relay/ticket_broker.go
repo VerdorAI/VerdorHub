@@ -17,11 +17,11 @@ import (
 // 导出配置、默认参数与票据代理结构
 // ==============================
 
-// TicketBroker 默认运行参数常量（依据 design/0004 §四.2–§四.4 与 runbook/0001 §5.4）。
+// TicketBroker 默认运行参数常量（依据 design/0004 §四.2–§四.4、design/0085 与 runbook/0001 §5.4）。
 const (
 	DefaultTicketTTL            = 30 * time.Second // 一次性票据绝对有效期（30 秒）
 	DefaultPairTimeout          = 15 * time.Second // 半开配对超时窗口（15 秒，触发关闭码 4408）
-	DefaultMaxTunnelsPerAccount = 32               // 单账号最大并发活跃隧道配额
+	DefaultMaxTunnelsPerAccount = 32               // 单账号最大并发活跃隧道配额（按 design/0085 由 16 扩容至 32）
 	DefaultSweepInterval        = 5 * time.Second  // 后台清理过期未消费票据槽的巡检间隔
 	DefaultMaxFrameBytes        = 4 * 1024 * 1024  // 数据面单帧上限（4 MiB）
 	DefaultHeartbeatInterval    = 20 * time.Second // 数据面 WebSocket 协议层 Ping 保活间隔
@@ -454,30 +454,30 @@ const (
 )
 
 type ticketEntry struct {
-	slot *tunnelSlot
-	side contracts.RelaySide
+	slot *tunnelSlot         // 关联的中继配对槽位
+	side contracts.RelaySide // 该票据绑定的接入端侧角色（client / daemon）
 }
 
 type tunnelSlot struct {
-	sessionID    string
-	userID       string
-	daemonID     string
-	relayTokenID string
-	clientTicket string
-	daemonTicket string
-	expiresAt    time.Time
+	sessionID    string    // 中继会话 UUID
+	userID       string    // 所属账号 ID
+	daemonID     string    // 目标节点 ID
+	relayTokenID string    // 目标节点关联的 Relay 中心令牌 ID
+	clientTicket string    // 客户端侧一次性明文票据
+	daemonTicket string    // Daemon 侧一次性明文票据
+	expiresAt    time.Time // 票据绝对过期时间
 
-	state      slotState
-	firstSide  contracts.RelaySide
-	firstConn  *websocket.Conn
-	pairedCh   chan struct{}
-	cancelCh   chan struct{}
-	doneCh     chan struct{}
-	pipeCancel context.CancelFunc
-	pipeErr    error
+	state      slotState           // 槽位当前生命周期状态
+	firstSide  contracts.RelaySide // 先到达一侧的角色
+	firstConn  *websocket.Conn     // 先到达一侧的 WebSocket 连接
+	pairedCh   chan struct{}       // 双侧配对完成时关闭的通知通道
+	cancelCh   chan struct{}       // 外部中止等待槽位时关闭的通知通道
+	doneCh     chan struct{}       // 盲转发彻底结束并回收索引后关闭的通知通道
+	pipeCancel context.CancelFunc  // 中止正在运行盲转发的取消函数
+	pipeErr    error               // 盲转发退出错误（在 doneCh 关闭前写入）
 
-	cancelOnce  sync.Once
-	releaseOnce sync.Once
+	cancelOnce  sync.Once // 确保 cancelCh 仅关闭一次
+	releaseOnce sync.Once // 确保账号并发隧道配额精确归还一次
 }
 
 func (s *tunnelSlot) signalCancel() {

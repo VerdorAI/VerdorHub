@@ -327,13 +327,15 @@ func (r *Runtime) Run(ctx context.Context) error {
 // ==============================
 
 type hubCoreTool struct {
-	rt *Runtime
+	rt *Runtime // 关联的 VerdorHub 运行时实例
 }
 
+// Start 实现 [application.Plugin] 启动钩子；核心资源已在 [New] 阶段完成初始化，此处无需重复动作。
 func (t *hubCoreTool) Start(_ context.Context) *apperr.Error {
 	return nil
 }
 
+// Stop 实现 [application.Plugin] 停机钩子，在上下文预算内有序关闭控制枢纽、票据代理与数据库连接。
 func (t *hubCoreTool) Stop(ctx context.Context) *apperr.Error {
 	if err := t.rt.closeWithContext(ctx); err != nil {
 		return apperr.From(apperr.FrameworkInternalError, "close verdor-hub core resources failed", err)
@@ -342,9 +344,10 @@ func (t *hubCoreTool) Stop(ctx context.Context) *apperr.Error {
 }
 
 type hubHTTPWorker struct {
-	rt *Runtime
+	rt *Runtime // 关联的 VerdorHub 运行时实例
 }
 
+// Start 实现 [application.RunnablePlugin] 启动钩子，提前绑定单端口 TCP 监听器并触发就绪通知。
 func (w *hubHTTPWorker) Start(_ context.Context) *apperr.Error {
 	if _, err := w.rt.server.Listen(); err != nil {
 		return apperr.From(apperr.FrameworkInternalError, "listen verdor-hub server failed", err)
@@ -352,6 +355,7 @@ func (w *hubHTTPWorker) Start(_ context.Context) *apperr.Error {
 	return nil
 }
 
+// Run 实现 [application.RunnablePlugin] 主工作循环，阻塞提供 HTTP/h2c + WSS 服务并在 ctx 取消时优雅退出。
 func (w *hubHTTPWorker) Run(ctx context.Context) *apperr.Error {
 	serveErrCh := make(chan error, 1)
 	go func() {
@@ -373,6 +377,7 @@ func (w *hubHTTPWorker) Run(ctx context.Context) *apperr.Error {
 	}
 }
 
+// Stop 实现 [application.RunnablePlugin] 停机钩子，按预算排空并关闭底层 HTTP 服务器。
 func (w *hubHTTPWorker) Stop(ctx context.Context) *apperr.Error {
 	if err := w.rt.server.Shutdown(ctx); err != nil {
 		return apperr.From(apperr.FrameworkInternalError, "shutdown verdor-hub http server failed", err)

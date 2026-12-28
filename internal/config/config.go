@@ -15,7 +15,7 @@ import (
 // 导出配置结构体与默认安全基线
 // ==============================
 
-// 安全权限与默认运行参数常量（依据 design/0004、design/0033 与 runbook/0001 基线锁定）。
+// 安全权限与默认运行参数常量（依据 design/0004、design/0033、design/0085 与 runbook/0001 基线锁定）。
 const (
 	DirPerm  = 0o700 // 私有数据目录访问权限
 	FilePerm = 0o600 // 敏感配置与密钥文件访问权限
@@ -32,7 +32,7 @@ const (
 	DefaultControlRegisterWait  = 10 * time.Second    // 控制连接首包 register_control 最大等待窗口（10 秒）
 	DefaultHeartbeatInterval    = 20 * time.Second    // 控制面与数据面 WebSocket 心跳保活间隔（20 秒）
 	DefaultControlReadTimeout   = 60 * time.Second    // 控制连接允许的最大静默读超时（60 秒）
-	DefaultMaxTunnelsPerAccount = 32                  // 单账号最大并发活跃中继隧道配额
+	DefaultMaxTunnelsPerAccount = 32                  // 单账号最大并发活跃中继隧道配额（按 design/0085 由 16 扩容至 32）
 	DefaultMaxFrameBytes        = 4 * 1024 * 1024     // 数据面单条二进制帧最大字节上限（4 MiB）
 	DefaultLoginRatePerMinute   = 20                  // 每 IP 每分钟认证接口限流阈值
 	DefaultLoginBurst           = 10                  // 每 IP 认证接口突发令牌桶容量

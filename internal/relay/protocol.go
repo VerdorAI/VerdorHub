@@ -14,7 +14,7 @@ import (
 // 导出控制流帧类型常量与结构定义
 // ==============================
 
-// 冻结的 Daemon 控制连接（/bridge/v1/relay/daemon/control）JSON 文本帧类型与边界常量（依据 design/0004 §三.4 与 design/0082）。
+// 冻结的 Daemon 控制连接（/bridge/v1/relay/daemon/control）JSON 文本帧类型与边界常量（依据 design/0004 §三.4 与 design/0085）。
 const (
 	// FrameTypeRegisterControl 表示 Daemon 上线后发送的首包节点注册帧。
 	FrameTypeRegisterControl = "register_control"
@@ -73,7 +73,7 @@ type RegisterControlFrame struct {
 	DirectMetaTsMs     int64                `json:"direct_meta_ts_ms,omitempty"`  // 可选直连元数据签名时间戳（Unix 毫秒）
 	DirectMetaSig      string               `json:"direct_meta_sig,omitempty"`    // 可选标准 Base64 编码的不透明签名载荷（解码上限 512 字节）
 
-	decodedDirectMetaSig []byte
+	decodedDirectMetaSig []byte // 经 ValidateAndDecode 校验并解码后的不透明直连签名载荷（不序列化）
 }
 
 // DecodedDirectMetaSig 返回经 [RegisterControlFrame.ValidateAndDecode] 解码后的不透明直连签名载荷副本。
